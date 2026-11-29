@@ -65,8 +65,9 @@ export class MainLayout {
     // takeUntilDestroyed stops the timer when the user signs out and the layout goes away.
     timer(0, 60_000)
       .pipe(takeUntilDestroyed())
-      .subscribe(() => {
-        if (this.auth.user()?.role === 'agent') this.tickets.refreshOpenCount();
+      .subscribe(i => {
+        // The first count is part of opening the app; later ones are background and never refresh the session.
+        if (this.auth.user()?.role === 'agent') this.tickets.refreshOpenCount(i > 0);
       });
   }
 

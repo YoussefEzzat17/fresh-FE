@@ -7,21 +7,9 @@ import { EMPTY, catchError, distinctUntilChanged, filter, finalize, map, of, swi
 import { DsCallout, DsPriority, DsPriorityBadge, PRIORITY_META } from '../../shared/ui';
 import { CustomerService } from '../customer-search/customer.service';
 import { TicketService, readApiError, ticketNo, toApiPriority, toDsPriority } from '../my-tickets/ticket.service';
-import { ApiPlatform, CategoryDto, PrecheckWarning, PrioritySuggestionDto, SubCategoryDto } from '../my-tickets/ticket.models';
+import { ApiPlatform, CategoryDto, PrecheckWarning, PrioritySuggestionDto, SubCategoryDto, TicketDto } from '../my-tickets/ticket.models';
+import { TicketCreatedDialog } from './components/ticket-created-dialog/ticket-created-dialog';
 import { CustomerDetail, Platform } from '../customer-search/customer.models';
-
-/** TRX-2026-01111. Used when the sub-category doesn't send its own referencePattern. */
-const REFERENCE_PATTERN = /^TRX-\d{4}-\d{5}$/;
-
-/** The server's pattern as a RegExp; the default one if it is missing or not valid in JavaScript. */
-function referenceRegex(pattern: string | null): RegExp {
-  if (!pattern) return REFERENCE_PATTERN;
-  try {
-    return new RegExp(pattern);
-  } catch {
-    return REFERENCE_PATTERN;
-  }
-}
 
 /** Nested (subCategories) or the older flat list (rows with parentCode) → one tree of usable categories. */
 function toTree(list: CategoryDto[]): CategoryDto[] {
@@ -42,9 +30,22 @@ function toTree(list: CategoryDto[]): CategoryDto[] {
     .filter(c => c.subCategories.length > 0);
 }
 
+/** TRX-2026-01111. Used when the sub-category doesn't send its own referencePattern. */
+const REFERENCE_PATTERN = /^TRX-\d{4}-\d{5}$/;
+
+/** The server's pattern as a RegExp; the default one if it is missing or not valid in JavaScript. */
+function referenceRegex(pattern: string | null): RegExp {
+  if (!pattern) return REFERENCE_PATTERN;
+  try {
+    return new RegExp(pattern);
+  } catch {
+    return REFERENCE_PATTERN;
+  }
+}
+
 @Component({
   selector: 'app-new-ticket',
-  imports: [ReactiveFormsModule, RouterLink, DsCallout, DsPriorityBadge],
+  imports: [ReactiveFormsModule, RouterLink, DsCallout, DsPriorityBadge, TicketCreatedDialog],
   templateUrl: './new-ticket.html',
 })
 export class NewTicket {
@@ -86,7 +87,8 @@ export class NewTicket {
     category: [''],
     /** The sub-category's code: what the API calls categoryCode. */
     categoryCode: [''],
-    reference: ['', [Validators.pattern(REFERENCE_PATTERN)]],
+    /** Transaction reference: shown and required only when the sub-category's referenceRequired is true. */
+    reference: [''],
     report: ['', [Validators.required, Validators.minLength(10), Validators.maxLength(2000)]],
   });
 
@@ -119,6 +121,8 @@ export class NewTicket {
   duplicate = signal<string | null>(null);
   /** Server-side messages for single fields (fieldErrors or REFERENCE_*). */
   serverErrors = signal<Record<string, string>>({});
+  /** The ticket the server just created: shows the "Ticket created" pop-up over this page. */
+  created = signal<TicketDto | null>(null);
 
   no = ticketNo;
 
@@ -220,12 +224,21 @@ export class NewTicket {
     return undefined;
   }
 
-  /** Required only when the sub-category says so; the format comes from its referencePattern. */
+  /**
+   * The backend needs a reference only when referenceRequired is true (else 422 REFERENCE_REQUIRED),
+   * in the format of its referencePattern (else 422 REFERENCE_FORMAT). Other issues: no field, nothing sent.
+   */
   private setReferenceRules(issue: SubCategoryDto) {
-    const rules: ValidatorFn[] = [Validators.pattern(referenceRegex(issue.referencePattern))];
-    if (issue.referenceRequired) rules.unshift(Validators.required);
     const reference = this.form.controls.reference;
-    reference.setValidators(rules);
+    if (issue.referenceRequired) {
+      const rules: ValidatorFn[] = [Validators.required, Validators.pattern(referenceRegex(issue.referencePattern))];
+      reference.setValidators(rules);
+    } else {
+      reference.clearValidators();
+      reference.setValue('', { emitEvent: false });
+    }
+    reference.markAsUntouched();
+    reference.markAsPristine();
     reference.updateValueAndValidity();
   }
 
@@ -263,12 +276,22 @@ export class NewTicket {
       })
       .pipe(finalize(() => this.saving.set(false)))
       .subscribe({
-        next: ticket => this.router.navigate(['/tickets', ticketNo(ticket.number)]),
+        next: ticket => this.created.set(ticket),
         error: err => this.showError(err),
       });
   }
 
   cancel() {
+    this.router.navigate(['/customer-search', this.cif()]);
+  }
+
+  /** Pop-up "Open ticket" → the new ticket's workspace. */
+  openCreated(ticket: TicketDto) {
+    this.router.navigate(['/tickets', ticketNo(ticket.number)]);
+  }
+
+  /** Pop-up closed → back to the customer, so the filled form can't be sent twice. */
+  closeCreated() {
     this.router.navigate(['/customer-search', this.cif()]);
   }
 
