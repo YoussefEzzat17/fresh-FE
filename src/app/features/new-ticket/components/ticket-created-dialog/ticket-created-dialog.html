@@ -1,0 +1,164 @@
+<!-- Overlay: the New ticket page stays visible, blurred, behind it -->
+<div class="fixed inset-0 z-50 overflow-y-auto bg-[#06112B]/75 backdrop-blur-sm [perspective:1600px]"
+     (mousemove)="tilt($event)" (mouseleave)="resetTilt()">
+
+  <!-- Canal water (decoration) -->
+  <svg aria-hidden="true" class="pointer-events-none fixed inset-x-0 bottom-0 h-64 w-full" viewBox="0 0 1200 320" preserveAspectRatio="none">
+    <path d="M0 150 C 180 100, 360 200, 600 150 S 1020 100, 1200 150 L1200 320 L0 320 Z" class="fill-brand" opacity=".22"/>
+    <path d="M0 200 C 220 160, 420 250, 640 205 S 1040 160, 1200 205 L1200 320 L0 320 Z" class="fill-brand" opacity=".3"/>
+    <path d="M0 255 C 200 225, 440 290, 680 255 S 1060 225, 1200 255 L1200 320 L0 320 Z" class="fill-brand" opacity=".42"/>
+  </svg>
+
+  <button type="button" (click)="closed.emit()" aria-label="Close"
+          class="fixed end-5 top-5 z-10 grid size-11 place-items-center rounded-control bg-white/10 text-white ring-1 ring-white/20 hover:bg-white/20">
+    <i class="pi pi-times" aria-hidden="true"></i>
+  </button>
+
+  <section role="dialog" aria-modal="true" aria-labelledby="tc-title" aria-describedby="tc-desc"
+           class="relative flex min-h-full flex-col items-center justify-center gap-6 px-4 py-16 [transform-style:preserve-3d]">
+
+    <!-- Heading -->
+    <div class="flex items-center gap-3.5">
+      <span aria-hidden="true" class="grid size-12 shrink-0 place-items-center rounded-full bg-[#12B76A] text-white shadow-[0_0_0_7px_rgba(18,183,106,.18),0_10px_24px_rgba(18,183,106,.45)]">
+        <i class="pi pi-check text-lg font-bold"></i>
+      </span>
+      <div>
+        <h2 id="tc-title" class="text-2xl font-extrabold tracking-tight text-white">Ticket created</h2>
+        <p id="tc-desc" class="mt-0.5 text-sm text-[#C9D6F0]">Give the customer this number — every detail is saved on the ticket.</p>
+      </div>
+    </div>
+
+    <!-- The ticket, tilted in 3D -->
+    <div class="relative w-full max-w-[880px] transition-transform duration-300 ease-out [transform-style:preserve-3d]"
+         [style.transform]="transform()">
+
+      <!-- Floor shadow -->
+      <span aria-hidden="true" class="absolute inset-x-16 -bottom-9 h-10 rounded-[50%] bg-[#00081E]/60 blur-[22px] [transform:translateZ(-60px)]"></span>
+
+      <div class="relative flex flex-col md:flex-row [transform-style:preserve-3d]">
+
+        <!-- Main part -->
+        <div class="min-w-0 flex-1 overflow-hidden rounded-t-[26px] bg-white shadow-[inset_0_1px_0_rgba(255,255,255,.6),0_30px_60px_-20px_rgba(0,10,40,.6)] md:rounded-e-none md:rounded-s-[26px]">
+
+          <!-- Wave band -->
+          <div class="relative h-32 overflow-hidden bg-brand text-white">
+            <svg aria-hidden="true" class="absolute inset-0 size-full" viewBox="0 0 680 128" preserveAspectRatio="none">
+              <path d="M0 78 C 110 50, 220 106, 340 78 S 570 50, 680 78 L680 128 L0 128 Z" fill="#FFFFFF" opacity=".10"/>
+              <path d="M0 96 C 130 72, 250 120, 380 96 S 590 72, 680 96 L680 128 L0 128 Z" fill="#FFFFFF" opacity=".14"/>
+              <path d="M0 112 C 120 96, 260 128, 400 112 S 600 96, 680 112 L680 128 L0 128 Z" fill="#FFFFFF"/>
+            </svg>
+            <span aria-hidden="true" class="absolute inset-0 bg-[linear-gradient(115deg,rgba(255,255,255,.22)_0%,rgba(255,255,255,0)_38%)]"></span>
+
+            <div class="relative flex items-center gap-3.5 px-6 py-5">
+              <!-- Put the bank's official logo here, e.g. <img src="scb-logo.svg" alt="Suez Canal Bank" class="h-11"> -->
+              <span class="grid size-11 shrink-0 place-items-center rounded-xl bg-white text-brand" aria-hidden="true">
+                <i class="pi pi-headphones text-lg"></i>
+              </span>
+              <div class="min-w-0 flex-1">
+                <p class="text-[15px] font-extrabold">Digital Support</p>
+                <p class="text-xs opacity-90">Customer service ticket</p>
+              </div>
+              <span class="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-1 text-xs font-bold ring-1 ring-white/30">
+                <span class="size-1.5 rounded-full bg-[#7CF5B8]"></span> Open
+              </span>
+            </div>
+          </div>
+
+          <!-- Body -->
+          <div class="px-6 pb-6 pt-1">
+            <div class="flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <p class="text-[10.5px] font-bold uppercase tracking-[.14em] text-ink-3">Ticket number</p>
+                <p class="mt-0.5 font-mono text-[44px] font-bold leading-[50px] tracking-tight text-ink">{{ ticket().number }}</p>
+              </div>
+              <div class="text-end">
+                <p class="text-[17px] font-extrabold text-ink">{{ ticket().title }}</p>
+                <p class="text-xs text-ink-3">{{ ticket().category }}</p>
+              </div>
+            </div>
+
+            <dl class="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+              <div class="rounded-[14px] bg-page px-3.5 py-3">
+                <dt class="text-[11px] font-semibold text-ink-3">Customer</dt>
+                <dd class="mt-0.5 text-sm font-bold text-ink">{{ customer().fullName }}</dd>
+                <dd class="text-xs text-ink-3">CIF {{ customer().cif }} · {{ segment() }}</dd>
+              </div>
+              <div class="rounded-[14px] bg-page px-3.5 py-3">
+                <dt class="text-[11px] font-semibold text-ink-3">Platform</dt>
+                <dd class="mt-0.5 flex items-center gap-1.5 text-sm font-bold text-ink">
+                  <i [class]="platformIcon()" aria-hidden="true"></i> {{ platform() }}
+                </dd>
+                <dd class="text-xs text-ink-3">{{ origin() }}</dd>
+              </div>
+              <div class="rounded-[14px] bg-page px-3.5 py-3">
+                <dt class="text-[11px] font-semibold text-ink-3">Priority</dt>
+                <dd class="mt-1"><ds-priority [level]="priority()" /></dd>
+                <dd class="mt-0.5 text-xs text-ink-3">SLA {{ slaHours() }}h · due {{ ticket().slaDueAt | date: 'HH:mm' }}</dd>
+              </div>
+              <div class="rounded-[14px] bg-page px-3.5 py-3">
+                <dt class="text-[11px] font-semibold text-ink-3">Created</dt>
+                <dd class="mt-0.5 text-sm font-bold text-ink">{{ ticket().createdAt | date: 'd MMM y · HH:mm' }}</dd>
+                <dd class="text-xs text-ink-3">by {{ ticket().assignedAgent }}</dd>
+              </div>
+              <div class="col-span-2 rounded-[14px] bg-page px-3.5 py-3">
+                <dt class="text-[11px] font-semibold text-ink-3">What the customer reports</dt>
+                <dd class="mt-0.5 line-clamp-2 text-[13.5px] leading-5 text-ink">“{{ ticket().description }}”</dd>
+                @if (incidentId() || ticket().reference || ticket().errorCode) {
+                  <dd class="mt-0.5 text-xs text-ink-3">
+                    @if (incidentId()) { Linked to {{ incidentId() }} · no new escalation }
+                    @if (ticket().reference) { · {{ ticket().reference }} }
+                    @if (ticket().errorCode) { · {{ ticket().errorCode }} }
+                  </dd>
+                }
+              </div>
+            </dl>
+          </div>
+        </div>
+
+        <!-- Perforation: across on phones, down on wider screens -->
+        <div aria-hidden="true" class="relative mx-6 border-t-2 border-dashed border-line-2 md:mx-0 md:my-6 md:border-s-2 md:border-t-0">
+          <span class="absolute -start-[38px] -top-[15px] size-[30px] rounded-full bg-[#414A5F] md:-start-[16px] md:-top-[39px]"></span>
+          <span class="absolute -end-[38px] -top-[15px] size-[30px] rounded-full bg-[#414A5F] md:-bottom-[39px] md:-start-[16px] md:end-auto md:top-auto"></span>
+        </div>
+
+        <!-- Stub, lifted toward the viewer -->
+        <div class="relative flex w-full shrink-0 flex-col items-center rounded-b-[26px] bg-white p-6 text-center shadow-[inset_0_1px_0_rgba(255,255,255,.6),0_30px_60px_-20px_rgba(0,10,40,.6)] md:w-[210px] md:rounded-s-none md:rounded-e-[26px] md:[transform:translateZ(18px)]">
+          <p class="text-[10.5px] font-bold uppercase tracking-[.14em] text-ink-3">Customer copy</p>
+          <p class="mt-2 font-mono text-[30px] font-bold text-brand">{{ ticket().number }}</p>
+          <p class="mt-1 text-xs text-ink-3">{{ ticket().createdAt | date: 'd MMM y · HH:mm' }}</p>
+
+          <!-- Foil seal -->
+          <span aria-hidden="true" class="mt-5 grid size-[74px] place-items-center rounded-full bg-[conic-gradient(from_210deg,#9DD8FF,#C7B6FF,#8FF0D2,#FFE3A3,#9DD8FF)] shadow-[0_10px_20px_rgba(0,20,60,.35),inset_0_0_0_4px_rgba(255,255,255,.55)] [transform:translateZ(30px)]">
+            <span class="grid size-[54px] place-items-center rounded-full bg-brand text-white"><i class="pi pi-check text-xl"></i></span>
+          </span>
+
+          <div aria-hidden="true" class="mt-auto flex h-[62px] items-stretch gap-0.5 pt-5">
+            @for (w of bars; track $index) {
+              <span class="rounded-[1px] bg-ink" [style.width.px]="w"></span>
+            }
+          </div>
+          <p class="mt-1.5 font-mono text-[10.5px] tracking-[.2em] text-ink-3">{{ code() }}</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Actions -->
+    <div class="flex flex-wrap justify-center gap-2.5">
+      <button type="button" (click)="copyNumber()"
+              class="inline-flex h-12 items-center gap-2 rounded-control bg-white/10 px-5 text-sm font-bold text-white ring-1 ring-white/25 hover:bg-white/20">
+        <i class="pi" [class.pi-copy]="!copied()" [class.pi-check]="copied()" aria-hidden="true"></i>
+        {{ copied() ? 'Copied' : 'Copy number' }}
+      </button>
+      <button type="button" (click)="sendSms()" [disabled]="smsSent()"
+              class="inline-flex h-12 items-center gap-2 rounded-control bg-white/10 px-5 text-sm font-bold text-white ring-1 ring-white/25 hover:bg-white/20 disabled:cursor-default disabled:opacity-80">
+        <i class="pi" [class.pi-comment]="!smsSent()" [class.pi-check]="smsSent()" aria-hidden="true"></i>
+        {{ smsSent() ? 'Sent to ' + customer().maskedMobile : 'Send by SMS' }}
+      </button>
+      <button #openButton type="button" (click)="open.emit()"
+              class="inline-flex h-12 items-center gap-2 rounded-control bg-white px-6 text-sm font-extrabold text-brand shadow-[0_12px_24px_rgba(0,10,40,.35)] hover:bg-blue-50">
+        Open ticket <i class="pi pi-arrow-right" aria-hidden="true"></i>
+      </button>
+    </div>
+    <p class="sr-only" aria-live="polite">{{ copied() ? 'Ticket number copied' : '' }}</p>
+  </section>
+</div>

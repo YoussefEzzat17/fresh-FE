@@ -63,10 +63,12 @@ export class Home {
         tap(() => this.loading.set(true)),
         switchMap(chip =>
           timer(0, REFRESH_MS).pipe(
-            switchMap(() =>
-              this.api.queue(chip).pipe(
+            // i = 0: the agent opened Home or picked a chip. i > 0: the timer, in the background.
+            switchMap(i =>
+              this.api.queue(chip, i > 0).pipe(
                 catchError(err => {
-                  this.error.set(readApiError(err).message);
+                  // A failed background refresh keeps the last queue on screen, with no red message.
+                  if (i === 0) this.error.set(readApiError(err).message);
                   this.loading.set(false);
                   return EMPTY;
                 }),
@@ -141,5 +143,5 @@ export class Home {
 }
 
 function greetingFor(hour: number) {
-  return hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
-}
+  return hour < 12 ? 'Morning' : hour < 17 ? 'Afternoon' : 'Evening';
+}

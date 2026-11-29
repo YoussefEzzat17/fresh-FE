@@ -1,4 +1,5 @@
-import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpContext, HttpErrorResponse, HttpParams } from '@angular/common/http';
+import { BACKGROUND } from '../../core/theme/auth/auth.interceptor';
 import { Injectable, inject, Signal, signal } from '@angular/core';
 import { tap } from 'rxjs';
 import { DsPriority, DsSlaState, DsTone } from '../../shared/ui';
@@ -162,23 +163,30 @@ export class TicketService {
   }
 
   /**ask the server how many of my tickets are open  */
-  refreshOpenCount() {
-    this.list({view: 'OPEN', q:'', page:0, size:1}).subscribe({
+  /** background = true when a timer calls it: a 401 then won't refresh the session. */
+  refreshOpenCount(background = false) {
+    this.list({view: 'OPEN', q:'', page:0, size:1}, background).subscribe({
       next: page => this._openCount.set(page.totalItems),
       error: () => {},
     })
   }
 
   /** Home queue: ordered by the server, with counts for every chip. */
-  queue(chip: QueueChip = 'ALL') {
-    return this.http.get<QueueResponse>(`${this.base}/queue`, { params: { chip } });
+  queue(chip: QueueChip = 'ALL', background = false) {
+    return this.http.get<QueueResponse>(`${this.base}/queue`, {
+      params: { chip },
+      context: new HttpContext().set(BACKGROUND, background),
+    });
   }
 
   /** My tickets, one page at a time. */
-  list(query: TicketListQuery) {
+  list(query: TicketListQuery, background = false) {
     let params = new HttpParams().set('view', query.view).set('page', query.page).set('size', query.size);
     if (query.q) params = params.set('q', query.q);
-    return this.http.get<PageResponse<TicketListRow>>(this.base, { params });
+    return this.http.get<PageResponse<TicketListRow>>(this.base, {
+      params,
+      context: new HttpContext().set(BACKGROUND, background),
+    });
   }
 
   get(number: string) {
@@ -245,4 +253,4 @@ export class TicketService {
   private url(number: string) {
     return `${this.base}/${encodeURIComponent(ticketNo(number))}`;
   }
-}
+}
