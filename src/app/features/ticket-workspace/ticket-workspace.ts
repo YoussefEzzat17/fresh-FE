@@ -3,7 +3,7 @@ import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { DatePipe } from '@angular/common';
 import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { EMPTY, catchError, finalize, switchMap, tap } from 'rxjs';
+import { EMPTY, catchError, finalize, forkJoin, map, of, switchMap, tap } from 'rxjs';
 import { DsPriorityBadge, DsSlaMeter, DsStatusPill } from '../../shared/ui';
 import { CustomerService } from '../customer-search/customer.service';
 import {
@@ -50,6 +50,9 @@ export class TicketWorkspace {
   timeline = signal<HistoryItem[]>([]);
   audit = signal<HistoryItem[]>([]);
   contacts = signal<ContactDto[]>([]);
+  /** True until the first timeline/audit answer for this ticket: the tabs show a spinner, not "No records". */
+  historyLoading = signal(true);
+  contactsLoading = signal(true);
 
   // ---------- status change ----------
   busy = signal(false);
@@ -80,6 +83,14 @@ export class TicketWorkspace {
         tap(() => {
           this.state.set('loading');
           this.ticket.set(null);
+          this.timeline.set([]);
+          this.audit.set([]);
+          this.contacts.set([]);
+          // The tabs only need the number from the URL: load them now, at the same time as the ticket.
+          this.historyLoading.set(true);
+          this.contactsLoading.set(true);
+          this.loadHistory();
+          this.loadContacts();
         }),
         switchMap(id =>
           this.api.get(id).pipe(
@@ -96,8 +107,6 @@ export class TicketWorkspace {
       .subscribe(t => {
         this.ticket.set(t);
         this.state.set('ready');
-        this.loadHistory();
-        this.loadContacts();
       });
   }
 
@@ -216,11 +225,28 @@ export class TicketWorkspace {
 
   // ---------- loading the tabs ----------
   private loadHistory() {
-    this.api.timeline(this.id()).subscribe({ next: r => this.timeline.set(r.items), error: () => this.timeline.set([]) });
-    this.api.audit(this.id()).subscribe({ next: r => this.audit.set(r.items), error: () => this.audit.set([]) });
+    const id = this.id();
+    // Both answers arrive in either order; the spinner stops when both are in.
+    forkJoin([
+      this.api.timeline(id).pipe(map(r => r.items), catchError(() => of([] as HistoryItem[]))),
+      this.api.audit(id).pipe(map(r => r.items), catchError(() => of([] as HistoryItem[]))),
+    ]).subscribe(([timeline, audit]) => {
+      if (id !== this.id()) return; // the agent already moved to another ticket
+      this.timeline.set(timeline);
+      this.audit.set(audit);
+      this.historyLoading.set(false);
+    });
   }
 
   private loadContacts() {
-    this.api.contacts(this.id()).subscribe({ next: r => this.contacts.set(r.items), error: () => this.contacts.set([]) });
+    const id = this.id();
+    this.api
+      .contacts(id)
+      .pipe(map(r => r.items), catchError(() => of([] as ContactDto[])))
+      .subscribe(items => {
+        if (id !== this.id()) return;
+        this.contacts.set(items);
+        this.contactsLoading.set(false);
+      });
   }
-}
+}

@@ -8,7 +8,6 @@
   <form (submit)="$event.preventDefault(); onSearch()" class="flex flex-col gap-3">
     <label for="q" class="text-[13px] font-bold text-ink">Search</label>
     <input id="q" type="search" [formControl]="search" autocomplete="off"
-           placeholder="e.g. 100245, CIF-100245, 01012345678 or #2001"
            class="h-12 w-full rounded-control border bg-white px-4 text-sm outline-none transition
                   focus:border-brand focus:ring-4 focus:ring-brand/15"
            [class.border-line-2]="!invalidQuery()"
@@ -21,6 +20,8 @@
         <i class="pi pi-info-circle text-[11px]"></i>
         Use digits only: a CIF (100245 or CIF-100245), national ID, mobile (01…, +20…) or ticket number (#2001).
       </p>
+    } @else {
+      <p id="q-hint" class="text-xs text-ink-3">Search with CIF or phone number or ticket number</p>
     }
 
     <button type="submit" [disabled]="loading()"

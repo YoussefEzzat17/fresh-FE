@@ -158,8 +158,8 @@
         <h2 id="attn-title" class="flex-1 text-[15px] font-bold text-ink">Needs your attention</h2>
         <span class="grid min-w-6 place-items-center rounded-full bg-danger px-1.5 text-xs font-bold text-white">{{ attention().length }}</span>
       </div>
-      <ul class="mt-2">
-        @for (a of attention(); track a.text) {
+      <ul id="attn-list" class="mt-2">
+        @for (a of shownAttention(); track a.text) {
           <li class="flex gap-3 border-b border-line py-3 text-[13px] last:border-0">
             <span class="mt-1.5 size-2 shrink-0 rounded-full" [class.bg-danger]="a.tone === 'bad'" [class.bg-brand]="a.tone === 'info'"></span>
             <a [routerLink]="a.link" class="text-ink hover:text-brand hover:underline">{{ a.text }}</a>
@@ -168,6 +168,14 @@
           <li class="py-3 text-xs text-ink-3">All clear.</li>
         }
       </ul>
+      @if (hiddenAttention() > 0) {
+        <button type="button" (click)="attentionExpanded.set(!attentionExpanded())"
+                [attr.aria-expanded]="attentionExpanded()" aria-controls="attn-list"
+                class="mt-1 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-[12px] text-xs font-bold text-brand hover:bg-page">
+          {{ attentionExpanded() ? 'Show less' : 'Read more (' + hiddenAttention() + ')' }}
+          <i class="pi text-[10px]" [class.pi-chevron-down]="!attentionExpanded()" [class.pi-chevron-up]="attentionExpanded()" aria-hidden="true"></i>
+        </button>
+      }
     </section>
   </div>
 </div>

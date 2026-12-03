@@ -194,7 +194,13 @@
                   <div class="mt-0.5 text-ink-3">{{ e.username }} · {{ e.time | date: 'd MMM, HH:mm' }}</div>
                 </li>
               } @empty {
-                <li class="text-xs text-ink-3">No events yet.</li>
+                <li class="flex items-center gap-2 text-xs text-ink-3" [attr.aria-busy]="historyLoading()">
+                  @if (historyLoading()) {
+                    <i class="pi pi-spin pi-spinner" aria-hidden="true"></i> Loading timeline…
+                  } @else {
+                    No events yet.
+                  }
+                </li>
               }
             </ol>
           </section>
@@ -210,7 +216,13 @@
                   <p class="mt-1 text-xs text-ink-3">{{ n.author }} · {{ n.time | date: 'd MMM, HH:mm' }}</p>
                 </li>
               } @empty {
-                <li class="py-6 text-center text-sm text-ink-3">No notes yet. Add one from the Work tab.</li>
+                <li class="flex items-center justify-center gap-2 py-6 text-center text-sm text-ink-3" [attr.aria-busy]="contactsLoading()">
+                  @if (contactsLoading()) {
+                    <i class="pi pi-spin pi-spinner" aria-hidden="true"></i> Loading notes…
+                  } @else {
+                    No notes yet. Add one from the Work tab.
+                  }
+                </li>
               }
             </ul>
           </section>
@@ -226,7 +238,13 @@
                   <span class="text-ink-3">{{ a.username }} ({{ titleCase(a.role) }}) · {{ a.time | date: 'd MMM, HH:mm:ss' }}</span>
                 </li>
               } @empty {
-                <li class="py-6 text-center text-sm text-ink-3">No audit records.</li>
+                <li class="flex items-center justify-center gap-2 py-6 text-center text-sm text-ink-3" [attr.aria-busy]="historyLoading()">
+                  @if (historyLoading()) {
+                    <i class="pi pi-spin pi-spinner" aria-hidden="true"></i> Loading audit…
+                  } @else {
+                    No audit records.
+                  }
+                </li>
               }
             </ul>
           </section>
@@ -277,4 +295,4 @@
       </section>
     </aside>
   </div>
-}
+}

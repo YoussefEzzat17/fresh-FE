@@ -111,6 +111,18 @@ export class Home {
     return items;
   });
 
+  /** How many attention items show before "Read more". */
+  private readonly ATTENTION_LIMIT = 4;
+  /** True after "Read more": every item shows. */
+  attentionExpanded = signal(false);
+
+  /** The items on screen: the first 4, or all of them once expanded. */
+  shownAttention = computed(() =>
+    this.attentionExpanded() ? this.attention() : this.attention().slice(0, this.ATTENTION_LIMIT),
+  );
+  /** How many are hidden behind "Read more". */
+  hiddenAttention = computed(() => Math.max(0, this.attention().length - this.ATTENTION_LIMIT));
+
   status = TICKET_STATUS;
   originLabel = ORIGIN_LABEL;
   priority = toDsPriority;
