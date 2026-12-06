@@ -6,6 +6,7 @@ import { AuthService } from '../core/theme/auth/auth.service';
 import { TicketService } from '../features/my-tickets/ticket.service';
 import { DsAppShell, DsSidebarItem, DsSidebarUser } from '../shared/ui';
 import { NAV_BY_ROLE } from './nav-items';
+import { screenAllowed } from '../core/theme/auth/screens';
 
 /**
  * The frame of every signed-in page: one `ds-app-shell` with the page projected inside it.
@@ -77,11 +78,19 @@ export class MainLayout {
   });
   
     /** The role's items, with the real open-ticket count on "My tickets". */
-    protected readonly items = computed(() => withTicketCount(this.nav()?.items ?? [], this.tickets.openCount()));
+    protected readonly items = computed(() =>
+      withTicketCount(this.allowed(this.nav()?.items ?? []), this.tickets.openCount()),
+    );
     protected readonly phoneItems = computed(() => {
       const items = this.nav()?.phoneItems;
-      return items ? withTicketCount(items, this.tickets.openCount()) : null;
+      return items ? withTicketCount(this.allowed(items), this.tickets.openCount()) : null;
     });
+
+  /** Hides the menu items GET /api/auth/me did not allow. Items with no known screen stay. */
+  private allowed(items: DsSidebarItem[]): DsSidebarItem[] {
+    const screens = this.auth.user()?.allowedScreens ?? null;
+    return items.filter(item => screenAllowed(item.id, screens) !== false);
+  }
 
   protected readonly user = computed<DsSidebarUser | null>(() => {
     const u = this.auth.user();

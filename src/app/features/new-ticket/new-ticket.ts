@@ -6,10 +6,12 @@ import { Router, RouterLink } from '@angular/router';
 import { EMPTY, catchError, distinctUntilChanged, filter, finalize, map, of, switchMap, tap } from 'rxjs';
 import { DsCallout, DsPriority, DsPriorityBadge, PRIORITY_META } from '../../shared/ui';
 import { CustomerService } from '../customer-search/customer.service';
-import { TicketService, readApiError, ticketNo, toApiPriority, toDsPriority } from '../my-tickets/ticket.service';
+import { TicketService, readApiError, ticketNo, titleCase, toApiPriority, toDsPriority } from '../my-tickets/ticket.service';
 import { ApiPlatform, CategoryDto, PrecheckWarning, PrioritySuggestionDto, SubCategoryDto, TicketDto } from '../my-tickets/ticket.models';
 import { TicketCreatedDialog } from './components/ticket-created-dialog/ticket-created-dialog';
-import { CustomerDetail, Platform } from '../customer-search/customer.models';
+import { CustomerDetail } from '../customer-search/customer.models';
+import { IncidentService, incidentNo, serviceLabel } from '../incidents/incident.service';
+import { IncidentDto } from '../incidents/incident.models';
 
 /** Nested (subCategories) or the older flat list (rows with parentCode) → one tree of usable categories. */
 function toTree(list: CategoryDto[]): CategoryDto[] {
@@ -55,6 +57,11 @@ export class NewTicket {
 
   /** From the URL /customer-search/:cif/new-ticket. */
   cif = input.required<string>();
+  /**
+   * From "Run guide" in Customer 360 (?errorCode=…): the top failure's error code.
+   * Sent with the ticket, so the guide for that error is recommended on it.
+   */
+  errorCode = input<string>();
 
   // ---------- the customer (GET /api/customers/{cif}): needs a verified caller ----------
   customer = signal<CustomerDetail | null>(null);
@@ -103,11 +110,20 @@ export class NewTicket {
   issues = computed(() => this.parent()?.subCategories ?? []);
   /** The chosen sub-category, for referenceRequired, referenceHint and referencePattern. */
   issue = computed(() => this.issues().find(s => s.code === this.value().categoryCode));
-  private parentName = computed(() => this.parent()?.name ?? '');
   sla = computed(() => PRIORITY_META[this.value().priority].slaHours);
+  // ---------- open incidents (GET /api/incidents) ----------
+  private incidentApi = inject(IncidentService);
+  private openIncidents = signal<IncidentDto[]>([]);
+  /**
+   * An open incident on the chosen category's service and platform, if any.
+   * The category code is the service code (AUTH, PAYMENTS, CARDS, TRANSFERS).
+   */
   incident = computed(() =>
-    this.service.incidentFor(this.parentName(), this.value().platform.toLowerCase() as Platform),
+    this.openIncidents().find(i => i.service === this.value().category && i.platform === this.value().platform),
   );
+  incidentNo = incidentNo;
+  serviceLabel = serviceLabel;
+  platformLabel = titleCase;
 
   // ---------- precheck: is there already an open ticket for this problem? ----------
   private precheckKey = computed(() => ({ cif: this.cif(), categoryCode: this.value().categoryCode }));
@@ -153,6 +169,9 @@ export class NewTicket {
           .pipe(catchError(() => of(null)))
           .subscribe(d => this.latestErrorCode.set(d?.topFailure?.errorCode ?? null));
       });
+
+    // Open incidents, once: a failure only hides the callout.
+    this.incidentApi.incidents('OPEN').subscribe({ next: p => this.openIncidents.set(p.items), error: () => {} });
 
     // Load the categories, then select the first one (which selects its first issue below).
     this.api.categories().subscribe({
@@ -267,6 +286,7 @@ export class NewTicket {
     this.api
       .create({
         cif: this.cif(),
+        errorCode: this.errorCode() || undefined,
         categoryCode: v.categoryCode,
         priority: toApiPriority(v.priority),
         platform: v.platform,

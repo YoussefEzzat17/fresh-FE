@@ -20,6 +20,10 @@ import {
   toDsPriority,
 } from '../my-tickets/ticket.service';
 import { ContactDto, HistoryItem, TicketDto, TicketStatus, TicketStep } from '../my-tickets/ticket.models';
+import { EscalateDialog } from '../sre/escalate-dialog/escalate-dialog';
+import { SrePanel } from '../sre/sre-panel/sre-panel';
+import { GuidePanel } from '../guides/guide-panel/guide-panel';
+import { EscalationDto } from '../sre/sre.models';
 
 type Tab = 'work' | 'timeline' | 'contact' | 'audit';
 
@@ -30,7 +34,7 @@ const SRE_STEPS: TicketStatus[] = ['ESCALATED', 'WITH_SRE', 'SRE_FIXED', 'IN_REV
 
 @Component({
   selector: 'app-ticket-workspace',
-  imports: [DatePipe, RouterLink, ReactiveFormsModule, DsPriorityBadge, DsSlaMeter, DsStatusPill],
+  imports: [DatePipe, RouterLink, ReactiveFormsModule, DsPriorityBadge, DsSlaMeter, DsStatusPill, EscalateDialog, SrePanel, GuidePanel],
   templateUrl: './ticket-workspace.html',
 })
 export class TicketWorkspace {
@@ -58,6 +62,11 @@ export class TicketWorkspace {
   busy = signal(false);
   actionError = signal('');
   reason = new FormControl('', { nonNullable: true, validators: [Validators.maxLength(500)] });
+
+  // ---------- escalation to SRE ----------
+  showEscalate = signal(false);
+  /** The sentence the server sent back after escalating ("Sent to SRE …" or "pending · retrying"). */
+  escalationMessage = signal('');
 
   // ---------- contact note ----------
   note = new FormControl('', {
@@ -132,6 +141,16 @@ export class TicketWorkspace {
     }));
   });
 
+  /** Only a ticket in Troubleshooting can be escalated (POST …/escalation). */
+  canEscalate = computed(() => this.ticket()?.status === 'TROUBLESHOOTING');
+  /** The server's pinned next action is ESCALATE: the Escalate button is the main one. */
+  escalateIsNext = computed(() => this.ticket()?.nextAction === 'ESCALATE');
+  /** Escalated at some point: the SRE panel has something to show. */
+  wasEscalated = computed(() => {
+    const s = this.ticket()?.status;
+    return !!s && !['NEW', 'TROUBLESHOOTING', 'WAITING_ON_CUSTOMER'].includes(s);
+  });
+
   done = computed(() => {
     const t = this.ticket();
     return !!t && isDone(t.status);
@@ -188,6 +207,18 @@ export class TicketWorkspace {
           this.actionError.set(e.message);
         },
       });
+  }
+
+  onEscalated(e: EscalationDto) {
+    this.showEscalate.set(false);
+    this.escalationMessage.set(e.message);
+    this.refreshAll();
+  }
+
+  /** A guide started or finished, or the ticket was escalated: the ticket, its tabs and contacts changed. */
+  refreshAll() {
+    this.reload();
+    this.loadContacts();
   }
 
   /** Load the ticket again (after someone else changed it). */

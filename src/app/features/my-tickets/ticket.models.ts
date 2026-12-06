@@ -268,3 +268,9 @@ export interface ApiErrorResponse {
     path?: string;
     timestamp?: string;
 }
+
+/** GET /api/tickets/open-by-category: the agent's open tickets by top-level category. */
+export interface OpenByCategoryResponse {
+    totalOpen: number;
+    categories: { code: string; name: string; openCount: number }[];
+}

@@ -1,0 +1,158 @@
+<section class="rounded-[20px] bg-white p-5 shadow-card" aria-labelledby="guide-title">
+  <div class="flex items-center gap-2">
+    <h2 id="guide-title" class="flex-1 text-[15px] font-bold text-ink">Troubleshooting guide</h2>
+    @if (busy()) { <i class="pi pi-spin pi-spinner text-xs text-ink-3" aria-hidden="true"></i> }
+  </div>
+
+  @if (error()) {
+    <p class="mt-3 flex items-start gap-1.5 rounded-[12px] bg-danger-tint px-3 py-2 text-xs text-danger" role="alert">
+      <i class="pi pi-exclamation-circle mt-0.5 text-[11px]"></i> {{ error() }}
+    </p>
+  }
+
+  @if (run(); as r) {
+    <!-- A run in progress -->
+    <p class="mt-1 text-xs text-ink-3">{{ r.guideTitle }} · v{{ r.version }} · started by {{ r.startedBy }}</p>
+
+    @if (r.path.length) {
+      <ol class="mt-4 flex flex-col gap-1.5" aria-label="Answers so far">
+        @for (p of r.path; track p.position) {
+          <li class="flex items-center gap-3 rounded-[12px] bg-page px-3 py-2 text-xs">
+            <span class="grid size-5 shrink-0 place-items-center rounded-full bg-white font-bold text-success"><i class="pi pi-check text-[9px]"></i></span>
+            <span class="min-w-0 flex-1 text-ink-2">{{ p.question }} <b class="text-ink">{{ p.answerLabel }}</b></span>
+            <button type="button" (click)="back(p.position)" [disabled]="busy()"
+                    class="shrink-0 text-[11px] font-bold text-brand hover:underline disabled:opacity-50"
+                    [attr.aria-label]="'Go back to: ' + p.question">Change</button>
+          </li>
+        }
+      </ol>
+    }
+
+    @if (r.currentStep; as s) {
+      <div class="mt-4 rounded-[16px] border border-brand/20 bg-blue-50/60 p-4">
+        <p class="ds-eyebrow text-brand">Step {{ s.stepNumber }} of {{ s.maxSteps }}</p>
+        <b class="mt-1 block text-[15px] text-ink">{{ s.question }}</b>
+        @if (s.hint) {
+          <p class="mt-2 flex items-start gap-1.5 text-xs text-ink-2">
+            <i class="pi pi-lightbulb mt-0.5 text-[11px] text-warning"></i> {{ s.hint.text }}
+          </p>
+        }
+        <div class="mt-3 flex flex-wrap gap-2">
+          @for (o of s.options; track o.key) {
+            <button type="button" (click)="answer(o.key)" [disabled]="busy()"
+                    class="flex h-10 items-center gap-2 rounded-control border bg-white px-4 text-xs font-bold text-ink hover:border-brand hover:text-brand disabled:opacity-50"
+                    [class.border-warning]="s.hint?.answerKey === o.key" [class.border-line-2]="s.hint?.answerKey !== o.key">
+              {{ o.label }}
+              @if (s.hint?.answerKey === o.key) {
+                <span class="rounded-full bg-warning-tint px-1.5 py-0.5 text-[10px] text-warning">logs suggest</span>
+              }
+            </button>
+          }
+        </div>
+      </div>
+    }
+
+    @if (r.outcome; as o) {
+      <!-- The answers reached an outcome: apply it -->
+      <div class="mt-4 rounded-[16px] border border-line-2 p-4">
+        <span class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold" [class]="outcome[o.type].tone">
+          <i class="pi text-[10px]" [class]="outcome[o.type].icon"></i> {{ outcome[o.type].label }}
+        </span>
+        <p class="mt-2 text-sm text-ink">{{ o.result }}</p>
+        <div class="mt-3 rounded-[12px] bg-page p-3 text-sm text-ink">
+          <span class="ds-eyebrow mb-1 block text-ink-3">Say to the customer</span>
+          “{{ o.customerScript }}”
+        </div>
+        <label for="guide-notes" class="mt-3 block text-xs font-bold text-ink">Notes <span class="font-normal text-ink-3">(optional)</span></label>
+        <textarea id="guide-notes" rows="2" [formControl]="notes" maxlength="2000"
+                  class="mt-1.5 w-full rounded-control border border-line-2 bg-white p-2.5 text-xs outline-none focus:border-brand focus:ring-4 focus:ring-brand/15"></textarea>
+        <div class="mt-3 flex flex-wrap items-center gap-3">
+          <button type="button" (click)="finish()" [disabled]="busy()"
+                  class="h-10 rounded-control bg-brand px-5 text-xs font-bold text-white hover:bg-brand-hover disabled:opacity-50">
+            Finish guide
+          </button>
+          <span class="text-xs text-ink-3">{{ outcome[o.type].result }} The script goes into Customer contact.</span>
+        </div>
+      </div>
+    }
+  } @else {
+    @if (completed(); as c) {
+      <div class="mt-3 rounded-[16px] bg-success-tint p-4 text-xs text-success" role="status">
+        <b>Guide finished: {{ outcome[c.outcomeType].label }}.</b>
+        <p class="mt-1 text-ink-2">Logged in Customer contact: “Told customer: {{ c.customerScript }}”</p>
+      </div>
+    }
+
+    @if (canStart()) {
+      <p class="mt-1 text-xs text-ink-3">Guides that fit this ticket, error-code matches first.</p>
+      <ul class="mt-3 flex flex-col gap-2">
+        @for (g of recommended(); track g.guideId) {
+          <li class="flex flex-wrap items-center gap-3 rounded-[14px] border border-line-2 p-3">
+            <span class="grid size-9 shrink-0 place-items-center rounded-[10px] bg-blue-50 text-brand"><i class="pi pi-book"></i></span>
+            <div class="min-w-0 flex-1">
+              <b class="text-sm text-ink">{{ g.title }}</b>
+              <p class="text-xs text-ink-3">{{ g.matchLabel }} · v{{ g.liveVersion }}</p>
+            </div>
+            <button type="button" (click)="start(g)" [disabled]="busy()"
+                    class="h-9 rounded-control bg-brand px-4 text-xs font-bold text-white hover:bg-brand-hover disabled:opacity-50">
+              Start guide
+            </button>
+          </li>
+        } @empty {
+          <li class="flex items-center gap-2 rounded-[14px] bg-page p-3 text-xs text-ink-3" [attr.aria-busy]="recommendedLoading()">
+            @if (recommendedLoading()) {
+              <i class="pi pi-spin pi-spinner" aria-hidden="true"></i> Looking for guides…
+            } @else {
+              No guide fits this ticket. Follow the next step above.
+            }
+          </li>
+        }
+      </ul>
+    } @else if (!completed()) {
+      <p class="mt-2 text-xs text-ink-3">Guides run on tickets that are New, Troubleshooting or Waiting on customer.</p>
+    }
+  }
+
+  <!-- Earlier runs, and flagging a step -->
+  @if (pastRuns().length) {
+    <h3 class="mt-5 text-xs font-bold text-ink">Earlier runs</h3>
+    <ul class="mt-2 flex flex-col gap-2">
+      @for (r of pastRuns(); track r.id) {
+        <li class="rounded-[14px] border border-line-2 p-3 text-xs">
+          <div class="flex flex-wrap items-center gap-2">
+            <b class="flex-1 text-ink">{{ r.guideTitle }} <span class="font-normal text-ink-3">v{{ r.version }}</span></b>
+            <span class="text-ink-3">{{ runStatus[r.status] }}{{ r.outcome ? ' · ' + outcome[r.outcome.type].label : '' }} · {{ r.completedAt | date: 'd MMM, HH:mm' }}</span>
+            <button type="button" (click)="openFlag(r.id)" [attr.aria-expanded]="flagRunId() === r.id"
+                    class="font-bold text-brand hover:underline">Flag a step</button>
+          </div>
+          @if (flagDone() === r.id) {
+            <p class="mt-2 text-success" role="status">Thanks. The Guide Admin will review it.</p>
+          }
+          @if (flagRunId() === r.id) {
+            <div class="mt-3 flex flex-col gap-2">
+              <label [for]="'flag-step-' + r.id" class="font-bold text-ink">Which step was wrong or unclear?</label>
+              <select [id]="'flag-step-' + r.id" [formControl]="flagStep"
+                      class="h-10 rounded-control border border-line-2 bg-white px-3 text-xs outline-none focus:border-brand">
+                <option value="" disabled>Pick a step</option>
+                @for (s of flagSteps(); track s.key) {
+                  <option [value]="s.key">{{ s.question }}</option>
+                }
+              </select>
+              <label [for]="'flag-comment-' + r.id" class="font-bold text-ink">What was wrong?</label>
+              <textarea [id]="'flag-comment-' + r.id" rows="2" [formControl]="flagComment" maxlength="2000"
+                        placeholder="No customer details, please."
+                        class="rounded-control border border-line-2 bg-white p-2.5 text-xs outline-none focus:border-brand focus:ring-4 focus:ring-brand/15"></textarea>
+              @if (flagError()) { <p class="text-danger" role="alert">{{ flagError() }}</p> }
+              <div class="flex gap-2">
+                <button type="button" (click)="sendFlag()" [disabled]="flagSending()"
+                        class="h-9 rounded-control bg-brand px-4 font-bold text-white hover:bg-brand-hover disabled:opacity-50">Send</button>
+                <button type="button" (click)="openFlag(r.id)"
+                        class="h-9 rounded-control border border-line-2 bg-white px-4 font-bold text-ink hover:bg-page">Cancel</button>
+              </div>
+            </div>
+          }
+        </li>
+      }
+    </ul>
+  }
+</section>

@@ -14,6 +14,7 @@ import {
   CustomerTicketsResponse,
   HistoryItem,
   HistoryResponse,
+  OpenByCategoryResponse,
   PageResponse,
   PrecheckRequest,
   PrecheckResponse,
@@ -169,6 +170,13 @@ export class TicketService {
       next: page => this._openCount.set(page.totalItems),
       error: () => {},
     })
+  }
+
+  /** The agent's open tickets by top-level category. background = true when a timer calls it. */
+  openByCategory(background = false) {
+    return this.http.get<OpenByCategoryResponse>(`${this.base}/open-by-category`, {
+      context: new HttpContext().set(BACKGROUND, background),
+    });
   }
 
   /** Home queue: ordered by the server, with counts for every chip. */

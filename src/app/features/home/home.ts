@@ -1,10 +1,10 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
+import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { EMPTY, catchError, switchMap, tap, timer } from 'rxjs';
 import { DsPriorityBadge, DsSlaState } from '../../shared/ui';
 import { AuthService } from '../../core/theme/auth/auth.service';
-import { CustomerService } from '../customer-search/customer.service';
 import {
   ORIGIN_LABEL,
   SLA_STATE,
@@ -15,8 +15,9 @@ import {
   titleCase,
   toDsPriority,
 } from '../my-tickets/ticket.service';
-import { QueueChip, QueueResponse, QueueTicket } from '../my-tickets/ticket.models';
-import { SERVICE_HEALTH } from '../customer-search/customers.mock';
+import { OpenByCategoryResponse, QueueChip, QueueResponse, QueueTicket } from '../my-tickets/ticket.models';
+import { HEALTH_STATUS, IncidentService, incidentNo, serviceLabel } from '../incidents/incident.service';
+import { IncidentDto, ServiceHealthResponse, ServiceHealthRow } from '../incidents/incident.models';
 
 /** Refresh the queue every minute so SLA labels stay fresh. */
 const REFRESH_MS = 60_000;
@@ -30,12 +31,12 @@ const CHIPS: { id: QueueChip; label: string }[] = [
 
 @Component({
   selector: 'app-home',
-  imports: [RouterLink, DsPriorityBadge],
+  imports: [DatePipe, RouterLink, DsPriorityBadge],
   templateUrl: './home.html',
 })
 export class Home {
   private auth = inject(AuthService);
-  private customers = inject(CustomerService);
+  private incidentApi = inject(IncidentService);
   private api = inject(TicketService);
 
   /** "mona" → "Mona": the first name with a capital first letter. */
@@ -45,9 +46,21 @@ export class Home {
   });
   greeting = signal(greetingFor(new Date().getHours()));
 
-  // ---------- known issue banner (still mock: no incidents API yet) ----------
-  incident = computed(() => this.customers.activeIncidents()[0]);
-  showScript = signal(false);
+  // ---------- known issue banner (GET /api/incidents, OPEN only) ----------
+  /** Open incidents, newest first. */
+  incidents = signal<IncidentDto[]>([]);
+  /** The newest one is the banner; the others are counted under it. */
+  incident = computed(() => this.incidents()[0]);
+  moreIncidents = computed(() => Math.max(0, this.incidents().length - 1));
+
+  // ---------- my open tickets by category (GET /api/tickets/open-by-category) ----------
+  byCategory = signal<OpenByCategoryResponse | null>(null);
+  /** The biggest count, for the bar widths. */
+  maxCategory = computed(() => Math.max(1, ...(this.byCategory()?.categories ?? []).map(c => c.openCount)));
+
+  // ---------- service health (GET /api/service-health) ----------
+  health = signal<ServiceHealthResponse | null>(null);
+  healthError = signal('');
 
   // ---------- queue (from the server) ----------
   filter = signal<QueueChip>('ALL');
@@ -83,6 +96,32 @@ export class Home {
         this.error.set('');
         this.loading.set(false);
       });
+
+    // Incidents and service health: now, then every minute (the monitor job runs every minute).
+    // After the first load they are background requests, so an idle agent's session still ends.
+    timer(0, REFRESH_MS)
+      .pipe(takeUntilDestroyed())
+      .subscribe(i => {
+        const background = i > 0;
+        this.incidentApi.incidents('OPEN', background).subscribe({
+          next: page => this.incidents.set(page.items),
+          error: () => {}, // no banner is the safe fallback; the queue still works
+        });
+        this.api.openByCategory(background).subscribe({
+          next: r => this.byCategory.set(r),
+          error: () => {}, // the card just stays hidden
+        });
+        this.incidentApi.serviceHealth(background).subscribe({
+          next: h => {
+            this.health.set(h);
+            this.healthError.set('');
+          },
+          // A failed refresh keeps the last rows; only the first load shows the error.
+          error: err => {
+            if (!this.health()) this.healthError.set(readApiError(err).message);
+          },
+        });
+      });
   }
 
   /** Chip counts come from the server and stay the same whichever chip is selected. */
@@ -96,7 +135,22 @@ export class Home {
   shown = computed(() => this.visible().slice(0, 8));
 
   // ---------- side ----------
-  health = SERVICE_HEALTH;
+  healthStatus = HEALTH_STATUS;
+  serviceLabel = serviceLabel;
+  incidentNo = incidentNo;
+  platformLabel = titleCase;
+
+  /** What a health row says on the right. */
+  healthDetail(row: ServiceHealthRow): string {
+    switch (row.status) {
+      case 'DOWN':
+        return row.openIncidentIds.length ? `Down · ${row.openIncidentIds.map(incidentNo).join(', ')}` : 'Down';
+      case 'DEGRADED':
+        return `${row.distinctCustomers} ${row.distinctCustomers === 1 ? 'customer' : 'customers'} / ${this.health()?.windowMinutes ?? 15}m`;
+      default:
+        return HEALTH_STATUS[row.status].label;
+    }
+  }
 
   attention = computed(() => {
     const items: { text: string; tone: 'bad' | 'info'; link: string }[] = [];
@@ -106,8 +160,24 @@ export class Home {
     for (const t of this.visible()) {
       if (t.status === 'IN_REVIEW') items.push({ text: `SRE fixed ${t.number} — confirm the fix`, tone: 'info', link: this.link(t) });
     }
-    const inc = this.incident();
-    if (inc) items.push({ text: `Known issue: ${inc.summary}.`, tone: 'bad', link: '/tickets' });
+    // Auto-created tickets the health panel flags (CRITICAL or past SLA), unless the queue already listed them.
+    const listed = new Set(items.map(a => a.link));
+    for (const row of this.health()?.services ?? []) {
+      for (const n of row.notices) {
+        const link = `/tickets/${n.ticketNumber}`;
+        if (listed.has(link)) continue;
+        listed.add(link);
+        const why = n.slaBreached ? 'SLA breached' : 'critical';
+        items.push({ text: `Auto-created #${n.ticketNumber} is ${why} (${serviceLabel(row.service)} · ${titleCase(row.platform)})`, tone: 'bad', link });
+      }
+    }
+    for (const inc of this.incidents()) {
+      items.push({
+        text: `Known issue ${incidentNo(inc.id)}: ${inc.errorCode} on ${serviceLabel(inc.service)} · ${titleCase(inc.platform)}`,
+        tone: 'bad',
+        link: '/tickets',
+      });
+    }
     return items;
   });
 
