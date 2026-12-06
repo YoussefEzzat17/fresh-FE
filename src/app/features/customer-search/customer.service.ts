@@ -8,13 +8,12 @@ import {
   CustomerDetail,
   CustomerDiagnosis,
   CustomerSearchResponse,
-  Incident,
   RevealedField,
   SensitiveField,
   VerificationCheck,
   VerificationStatus,
 } from './customer.models';
-import { ACTIVITY, INCIDENTS } from './customers.mock';
+import { ACTIVITY } from './customers.mock';
 
 /**
  * Customers and caller verification, against /api/customers.
@@ -22,13 +21,19 @@ import { ACTIVITY, INCIDENTS } from './customers.mock';
  * 403 CALLER_NOT_VERIFIED until the caller passes. We also keep a small local note of the
  * CIFs verified on this call, so other screens (e.g. a ticket's breadcrumb) can show a link.
  */
+/** A caller verification lasts 30 minutes (POST /verify), unless the call is ended first. */
+const VERIFICATION_MS = 30 * 60_000;
+
 @Injectable({ providedIn: 'root' })
 export class CustomerService {
   private readonly http = inject(HttpClient);
   private readonly base = '/api/customers';
 
-  /** CIF → when this agent verified the caller (local note; the server is the source of truth). */
-  private readonly verifiedAt = signal(new Map<string, Date>());
+  /**
+   * CIF → when this agent's verification ends (local note; the server is the source of truth).
+   * A verification lasts 30 minutes, or until end-call.
+   */
+  private readonly verifiedUntil = signal(new Map<string, Date>());
 
   /** Last search, so going back to Customer search shows the same results. */
   readonly lastQuery = signal('');
@@ -43,7 +48,7 @@ export class CustomerService {
   get(cif: string) {
     return this.http
       .get<CustomerDetail>(this.url(cif))
-      .pipe(tap(c => this.remember(cif, c.verifiedAt ? new Date(c.verifiedAt) : new Date())));
+      .pipe(tap(c => this.remember(cif, c.verifiedAt)));
   }
 
   // ---------- verification ----------
@@ -51,7 +56,7 @@ export class CustomerService {
   verify(cif: string, passedChecks: VerificationCheck[]) {
     return this.http
       .post<VerificationStatus>(`${this.url(cif)}/verify`, { passedChecks })
-      .pipe(tap(v => v.verified && this.remember(cif, v.verifiedAt ? new Date(v.verifiedAt) : new Date())));
+      .pipe(tap(v => v.verified && this.remember(cif, v.verifiedAt, v.expiresAt)));
   }
 
   /** The caller failed: ends any verification and writes CALLER_VERIFICATION_FAILED to the audit log. */
@@ -72,13 +77,19 @@ export class CustomerService {
   /** Asks the server and updates the local note, e.g. after a reload. */
   checkVerification(cif: string) {
     return this.verification(cif).pipe(
-      tap(v => (v.verified ? this.remember(cif, v.verifiedAt ? new Date(v.verifiedAt) : new Date()) : this.forget(cif))),
+      tap(v => (v.verified ? this.remember(cif, v.verifiedAt, v.expiresAt) : this.forget(cif))),
     );
   }
 
-  /** Local note only: was this CIF verified on this call (since the page loaded)? */
+  /** Local note only: is this CIF verified on this call, and not past its 30 minutes? */
   isVerified(cif: string): boolean {
-    return this.verifiedAt().has(cif);
+    const until = this.verifiedUntil().get(cif);
+    return !!until && until.getTime() > Date.now();
+  }
+
+  /** When this CIF's verification ends (local note), or null. */
+  verifiedUntilFor(cif: string): Date | null {
+    return this.verifiedUntil().get(cif) ?? null;
   }
 
   // ---------- Customer 360 ----------
@@ -90,6 +101,8 @@ export class CustomerService {
   activity(cif: string, query: CustomerActivityQuery) {
     let params = new HttpParams().set('range', query.range).set('failuresOnly', query.failuresOnly);
     if (query.platform) params = params.set('platform', query.platform);
+    if (query.service) params = params.set('service', query.service);
+    if (query.range === 'CUSTOM' && query.from && query.to) params = params.set('from', query.from).set('to', query.to);
     return this.http.get<CustomerActivityResponse>(`${this.url(cif)}/activity`, { params });
   }
 
@@ -104,30 +117,22 @@ export class CustomerService {
     return ACTIVITY.filter(e => e.cif === cif).sort((a, b) => b.at.getTime() - a.at.getTime());
   }
 
-  incidentFor(category: string, platform: string): Incident | undefined {
-    return INCIDENTS.find(i => i.category === category && i.platform === platform);
-  }
-
-  incidentById(id: string): Incident | undefined {
-    return INCIDENTS.find(i => i.id === id);
-  }
-
-  activeIncidents(): Incident[] {
-    return INCIDENTS;
-  }
-
   // ---------- helpers ----------
   private url(cif: string) {
     return `${this.base}/${encodeURIComponent(cif)}`;
   }
 
-  private remember(cif: string, at: Date) {
+  /** expiresAt from the server when we have it; otherwise verifiedAt + 30 minutes (the Swagger's rule). */
+  private remember(cif: string, verifiedAt: string | null, expiresAt?: string | null) {
+    const until = expiresAt
+      ? new Date(expiresAt)
+      : new Date((verifiedAt ? Date.parse(verifiedAt) : Date.now()) + VERIFICATION_MS);
     // New Map, so the signal sees a new reference.
-    this.verifiedAt.update(map => new Map(map).set(cif, at));
+    this.verifiedUntil.update(map => new Map(map).set(cif, until));
   }
 
   private forget(cif: string) {
-    this.verifiedAt.update(map => {
+    this.verifiedUntil.update(map => {
       const next = new Map(map);
       next.delete(cif);
       return next;

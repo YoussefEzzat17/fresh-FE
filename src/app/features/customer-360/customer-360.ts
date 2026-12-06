@@ -1,4 +1,4 @@
-import { Component, computed, inject, input, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, input, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { DatePipe } from '@angular/common';
 import { Router, RouterLink } from '@angular/router';
@@ -22,7 +22,14 @@ const RANGES: { id: ActivityRange; label: string }[] = [
   { id: 'LAST_6_HOURS', label: 'Last 6 hours' },
   { id: 'TODAY', label: 'Today' },
   { id: 'LAST_7_DAYS', label: '7 days' },
+  { id: 'CUSTOM', label: 'Custom' },
 ];
+
+/** "2026-12-06T09:30" for <input type="datetime-local"> (local time, no seconds). */
+function toLocalInput(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 
 @Component({
   selector: 'app-customer-360',
@@ -56,7 +63,20 @@ export class Customer360 {
   tab = signal<Tab>('activity');
   ranges = RANGES;
   range = signal<ActivityRange>('LAST_6_HOURS');
-  failuresOnly = signal(false);
+  /** Starts on, like the server's default: the agent usually looks for what failed. */
+  failuresOnly = signal(true);
+  /** Service chip (AUTHENTICATION, PAYMENTS …), or ALL. */
+  serviceChip = signal<string>('ALL');
+  /** CUSTOM range, as typed in the two date-time boxes (local time). */
+  customFrom = signal(toLocalInput(new Date(Date.now() - 24 * 3600_000)));
+  customTo = signal(toLocalInput(new Date()));
+  /** Shown instead of asking the server when the custom range is not valid. */
+  customError = computed(() => {
+    if (this.range() !== 'CUSTOM') return '';
+    const from = Date.parse(this.customFrom()), to = Date.parse(this.customTo());
+    if (isNaN(from) || isNaN(to)) return 'Pick a start and an end.';
+    return from < to ? '' : 'The start must be before the end.';
+  });
   platform = signal<ApiPlatform | 'ALL'>('ALL');
   platforms: { id: ApiPlatform | 'ALL'; label: string }[] = [
     { id: 'ALL', label: 'All' },
@@ -67,6 +87,17 @@ export class Customer360 {
   activityLoading = signal(false);
   activityError = signal('');
   events = computed(() => this.activity()?.events ?? []);
+  /**
+   * Service chips from counts.byService (they cover the time range and the result filter, before the chips),
+   * so a chip keeps its number even when another one is picked. The picked one stays even at 0.
+   */
+  services = computed(() => {
+    const by = this.activity()?.counts?.byService ?? {};
+    const list = Object.entries(by).map(([id, count]) => ({ id, count }));
+    const picked = this.serviceChip();
+    if (picked !== 'ALL' && !list.some(s => s.id === picked)) list.push({ id: picked, count: 0 });
+    return list.sort((a, b) => b.count - a.count);
+  });
 
   /** Everything the activity request depends on. A change → a new request. */
   private activityQuery = computed(() => ({
@@ -75,7 +106,22 @@ export class Customer360 {
     range: this.range(),
     failuresOnly: this.failuresOnly(),
     platform: this.platform() === 'ALL' ? undefined : (this.platform() as ApiPlatform),
+    service: this.serviceChip() === 'ALL' ? undefined : this.serviceChip(),
+    // datetime-local is local time; the server wants ISO-8601.
+    from: this.range() === 'CUSTOM' ? new Date(this.customFrom()).toISOString() : undefined,
+    to: this.range() === 'CUSTOM' ? new Date(this.customTo()).toISOString() : undefined,
+    valid: !this.customError(),
   }));
+
+  // ---------- verification: 30 minutes, then the server locks the customer again ----------
+  /** From GET /verification (expiresAt); until it answers, verifiedAt + 30 minutes. */
+  verifiedUntil = signal<Date | null>(null);
+  /** Ticks every 30 seconds for "Verified until …" and the warning. */
+  now = signal(Date.now());
+  minutesLeft = computed(() => {
+    const until = this.verifiedUntil();
+    return until ? Math.max(0, Math.ceil((until.getTime() - this.now()) / 60_000)) : null;
+  });
 
   // ---------- profile: masked until revealed (POST /reveal, audited) ----------
   revealed = signal<Partial<Record<SensitiveField, string>>>({});
@@ -121,6 +167,11 @@ export class Customer360 {
       .subscribe(c => {
         this.customer.set(c);
         this.state.set('ready');
+        this.verifiedUntil.set(this.service.verifiedUntilFor(c.cif));
+        // The exact end of the 30 minutes comes from the server.
+        this.service.checkVerification(c.cif).pipe(catchError(() => of(null))).subscribe(v => {
+          if (v?.expiresAt) this.verifiedUntil.set(new Date(v.expiresAt));
+        });
         this.ticketService.forCustomer(c.cif).pipe(catchError(() => of(null))).subscribe(r => this.customerTickets.set(r));
         this.service.diagnosis(c.cif).pipe(catchError(() => of(null))).subscribe(d => this.diagnosis.set(d));
       });
@@ -129,7 +180,7 @@ export class Customer360 {
     toObservable(this.activityQuery)
       .pipe(
         switchMap(q => {
-          if (!q.ready) return EMPTY;
+          if (!q.ready || !q.valid) return EMPTY;
           this.activityLoading.set(true);
           this.activityError.set('');
           return this.service.activity(q.cif, q).pipe(
@@ -143,6 +194,18 @@ export class Customer360 {
         takeUntilDestroyed(),
       )
       .subscribe(a => this.activity.set(a));
+
+    const id = setInterval(() => this.now.set(Date.now()), 30_000);
+    inject(DestroyRef).onDestroy(() => clearInterval(id));
+  }
+
+  pickRange(r: ActivityRange) {
+    this.range.set(r);
+  }
+
+  /** "AUTHENTICATION" → "Authentication" */
+  serviceName(id: string) {
+    return titleCase(id);
   }
 
   // ---------- derived ----------

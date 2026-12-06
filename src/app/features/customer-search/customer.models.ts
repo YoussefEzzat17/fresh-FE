@@ -1,4 +1,5 @@
 import type { DsPriority } from '../../shared/ui';
+import { RecommendedGuideDto } from '../guides/guide.models';
 import type { ApiPlatform } from '../my-tickets/ticket.models';
 
 // =====================================================================
@@ -89,6 +90,11 @@ export interface CustomerActivityQuery {
   failuresOnly: boolean;
   /** Omit for every platform. */
   platform?: ApiPlatform;
+  /** Service chip, e.g. AUTHENTICATION. Omit for every service. */
+  service?: string;
+  /** CUSTOM only: start (inclusive) and end (exclusive), ISO-8601. The server answers 400 CUSTOM_RANGE_REQUIRED without them. */
+  from?: string;
+  to?: string;
 }
 
 /** GET /api/customers/{cif}/diagnosis : what the logs already say (last 6 hours). */
@@ -98,10 +104,12 @@ export interface CustomerDiagnosis {
   topFailure: { count: number; eventType: string; errorCode: string; service: string; firstAt: string; lastAt: string } | null;
   summary: string;
   servicesWithoutFailures: string[];
+  /** The live guide for the top failure's error code, for "Run guide"; null when none fits. */
+  suggestedGuide: RecommendedGuideDto | null;
 }
 
 // =====================================================================
-// Still mock (no API yet): incidents banner, service health, old ticket types.
+// Still mock (no API yet): old ticket types and the mock activity log.
 // =====================================================================
 
 export type Platform = 'mobile' | 'web';
@@ -163,25 +171,6 @@ export interface ActivityEvent {
   detail: string;
   failed: boolean;
   errorCode?: string;
-}
-
-/** An open incident that new tickets join instead of escalating again. */
-export interface Incident {
-  id: string;
-  adoItem: string;
-  category: string;
-  platform: Platform;
-  summary: string;
-  errorCode: string;
-  sreState: string;
-  /** What the agent can say to callers. */
-  customerScript: string;
-}
-
-export interface ServiceHealth {
-  name: string;
-  errorsPerHour: number;
-  state: 'ok' | 'warn' | 'bad';
 }
 
 /** What the New ticket form sends to the service. */

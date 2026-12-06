@@ -1,7 +1,7 @@
 import { computed, inject, Injectable, signal } from "@angular/core";
 import { HttpClient, HttpErrorResponse } from "@angular/common/http";
-import { Role, SignInError, SignInRequest, User, SignInErrorResponse } from "./auth.models";
-import { Observable, catchError, finalize, from, map, of, switchMap, throwError } from 'rxjs';
+import { MeResponse, Role, SignInError, SignInRequest, User, SignInErrorResponse } from "./auth.models";
+import { Observable, catchError, finalize, from, map, of, shareReplay, switchMap, tap, throwError } from 'rxjs';
 
 /** Lock policy: 5 wrong passwords in 15 minutes → locked for 15 minutes. The server enforces it; this drives the progress bar. */
 export const LOCK_MS = 15 * 60 * 1_000;
@@ -31,6 +31,9 @@ export class AuthService {
     readonly user = this._user.asReadonly();
     readonly isSignIn = computed(() => this._user() !==null);
 
+    /** GET /api/auth/me, once per app load (see ensureMe). */
+    private me$: Observable<void> | null = null;
+
     /** The account that is locked right now (null = nothing locked). */
     private readonly _lock = signal<AccountLock | null>(this.readLock());
     readonly lock = this._lock.asReadonly();
@@ -47,7 +50,44 @@ export class AuthService {
                 return this.onLoggedIn(res);
             }),
             catchError((err: HttpErrorResponse) => throwError(() => this.toSignInError(err, username))),
+            // Then ask the server who we are and what we may open. If that call fails,
+            // keep the user read from the token: signing in still works.
+            switchMap(fromToken => this.loadMe().pipe(catchError(() => of(fromToken)))),
+            tap(() => (this.me$ = of(undefined))),
         );
+    }
+
+    /**
+     * GET /api/auth/me: the role and the screens come from the server, not from the token.
+     * The Swagger says to call it after login and after a reload.
+     */
+    loadMe(): Observable<User> {
+        return this.http.get<MeResponse>('/api/auth/me').pipe(
+            map(me => {
+                const user: User = {
+                    username: me.username,
+                    password: '',
+                    name: displayName(me.username),
+                    role: this.mapRole(me.role),
+                    allowedScreens: me.allowedScreens ?? [],
+                };
+                this._user.set(user);
+                return user;
+            }),
+        );
+    }
+
+    /**
+     * After a reload: calls /me once, and every guard waits for that same call.
+     * A failure keeps the user from the token (the routes then use the roles), so the app still opens.
+     */
+    ensureMe(): Observable<void> {
+        this.me$ ??= this.loadMe().pipe(
+            map(() => undefined),
+            catchError(() => of(undefined)),
+            shareReplay(1),
+        );
+        return this.me$;
     }
 
     private async sha256Hex(password: string): Promise<string> {
@@ -148,6 +188,7 @@ export class AuthService {
 
     signOut() {
         this._user.set(null);
+        this.me$ = null;
         this.saveToken(ACCESS_KEY, null);
         this.saveToken(REFRESH_KEY, null);
     }
@@ -155,11 +196,14 @@ export class AuthService {
     /** The JWT payload carries the username (sub) and the role. */
     private userFromToken(token: string): User {
         const payload = this.decodeJwt(token);
+        const current = this._user?.();
         return {
             username: payload?.sub ?? '',
             password: '',
-            name: payload?.sub ?? '',
+            name: displayName(payload?.sub ?? ''),
             role: this.mapRole(payload?.role),
+            // A token refresh keeps the screens /me already gave us.
+            allowedScreens: current && current.username === payload?.sub ? current.allowedScreens : null,
         };
     }
 
@@ -194,10 +238,21 @@ export class AuthService {
             };
         }
 
+        // 400: VALIDATION_FAILED (e.g. a username that is too long) or PASSWORD_NOT_HASHED.
+        // Not a server outage: show what the server says.
+        if (err.status === 400) {
+            const fields = Object.values(body.fieldErrors ?? {});
+            return {
+                type: 'invalid',
+                message: fields.length ? fields.join(' ') : (body.message ?? 'Check your username and password.'),
+                attemptsLeft: null,
+            };
+        }
+
         if (err.status === 401 || body.code === 'INVALID_CREDENTIALS') {
             return {
                 type: 'invalid',
-                message: body.message ?? 'Username or password is incorrect.',
+                message: body.message ?? 'USERNAME OR PASSWORD IS INCORRECT.',
                 attemptsLeft: body.attemptsLeft ?? null,
             };
         }
@@ -258,4 +313,13 @@ export class AuthService {
             // storage unavailable
         }
     }
+}
+
+/** "mona.hassan" → "Mona Hassan", "mona" → "Mona": usernames are lower-case and may use . _ or -. */
+export function displayName(username: string): string {
+    return username
+        .split(/[._\-\s]+/)
+        .filter(Boolean)
+        .map(part => part.charAt(0).toUpperCase() + part.slice(1))
+        .join(' ');
 }

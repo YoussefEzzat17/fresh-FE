@@ -43,7 +43,9 @@
     <div class="min-w-0 flex-1">
       <div class="flex flex-wrap items-center gap-2">
         <h1 class="text-[28px] font-extrabold tracking-tight text-ink">{{ c.fullName }}</h1>
-        <ds-status-pill tone="success">Caller verified {{ c.verifiedAt | date: 'HH:mm' }}</ds-status-pill>
+        <ds-status-pill [tone]="minutesLeft() !== null && minutesLeft()! <= 5 ? 'warning' : 'success'">
+          Caller verified {{ c.verifiedAt | date: 'HH:mm' }}@if (verifiedUntil(); as until) { · until {{ until | date: 'HH:mm' }}}
+        </ds-status-pill>
         <ds-status-pill tone="info" [dot]="false">{{ titleCase(c.segment) }}</ds-status-pill>
       </div>
       <p class="mt-1 text-xs text-ink-3">
@@ -51,6 +53,17 @@
       </p>
     </div>
   </header>
+
+  @if (minutesLeft() !== null && minutesLeft()! <= 5) {
+    <p class="mt-3 flex items-center gap-2 rounded-[12px] bg-warning-tint px-4 py-2.5 text-xs text-warning" role="status">
+      <i class="pi pi-clock text-[11px]"></i>
+      @if (minutesLeft()! > 0) {
+        Verification ends in {{ minutesLeft() }} min. After that the customer locks again and the caller has to be verified again.
+      } @else {
+        Verification has ended. Verify the caller again to keep working on this customer.
+      }
+    </p>
+  }
 
   <div class="mt-4 flex flex-wrap gap-2">
     <button type="button" (click)="endVerification()" [disabled]="ending()"
@@ -86,7 +99,7 @@
 
         <div class="mt-3 flex flex-wrap gap-2 text-xs">
           @for (r of ranges; track r.id) {
-            <button type="button" (click)="range.set(r.id)" [attr.aria-pressed]="range() === r.id"
+            <button type="button" (click)="pickRange(r.id)" [attr.aria-pressed]="range() === r.id"
                     class="rounded-full border px-3 py-1.5 font-medium"
                     [class.border-brand]="range() === r.id" [class.bg-brand]="range() === r.id" [class.text-white]="range() === r.id"
                     [class.border-line-2]="range() !== r.id" [class.text-ink]="range() !== r.id">
@@ -94,6 +107,24 @@
             </button>
           }
         </div>
+
+        @if (range() === 'CUSTOM') {
+          <div class="mt-3 flex flex-wrap items-end gap-3 text-xs">
+            <label class="flex flex-col gap-1">
+              <span class="font-bold text-ink">From</span>
+              <input type="datetime-local" [value]="customFrom()" (change)="customFrom.set($any($event.target).value)"
+                     class="h-9 rounded-control border border-line-2 bg-white px-2.5 text-xs outline-none focus:border-brand focus:ring-4 focus:ring-brand/15" />
+            </label>
+            <label class="flex flex-col gap-1">
+              <span class="font-bold text-ink">To</span>
+              <input type="datetime-local" [value]="customTo()" (change)="customTo.set($any($event.target).value)"
+                     class="h-9 rounded-control border border-line-2 bg-white px-2.5 text-xs outline-none focus:border-brand focus:ring-4 focus:ring-brand/15" />
+            </label>
+            @if (customError()) {
+              <span class="pb-2 text-danger" role="alert">{{ customError() }}</span>
+            }
+          </div>
+        }
 
         <div class="mt-2 flex flex-wrap items-center gap-2 text-xs">
           <button type="button" (click)="failuresOnly.set(!failuresOnly())" [attr.aria-pressed]="failuresOnly()"
@@ -112,6 +143,26 @@
           }
           <span class="ms-auto text-ink-3">{{ events().length }} shown · {{ activity()?.counts?.failures ?? 0 }} failed</span>
         </div>
+
+        <!-- Service chips: their numbers come from counts.byService -->
+        @if (services().length) {
+          <div class="mt-2 flex flex-wrap items-center gap-2 text-xs" role="group" aria-label="Service">
+            <button type="button" (click)="serviceChip.set('ALL')" [attr.aria-pressed]="serviceChip() === 'ALL'"
+                    class="rounded-full border px-3 py-1.5 font-medium"
+                    [class.border-brand]="serviceChip() === 'ALL'" [class.text-brand]="serviceChip() === 'ALL'"
+                    [class.border-line-2]="serviceChip() !== 'ALL'" [class.text-ink]="serviceChip() !== 'ALL'">
+              All services
+            </button>
+            @for (s of services(); track s.id) {
+              <button type="button" (click)="serviceChip.set(s.id)" [attr.aria-pressed]="serviceChip() === s.id"
+                      class="rounded-full border px-3 py-1.5 font-medium"
+                      [class.border-brand]="serviceChip() === s.id" [class.text-brand]="serviceChip() === s.id"
+                      [class.border-line-2]="serviceChip() !== s.id" [class.text-ink]="serviceChip() !== s.id">
+                {{ serviceName(s.id) }} <b>{{ s.count }}</b>
+              </button>
+            }
+          </div>
+        }
 
         @if (activityError()) {
           <p class="mt-3 flex items-center gap-2 rounded-[12px] bg-danger-tint px-4 py-3 text-xs text-danger" role="alert">
@@ -217,6 +268,20 @@
           </p>
           @if (d.servicesWithoutFailures.length) {
             <p class="mt-2 text-xs text-ink-3">No failures on: {{ d.servicesWithoutFailures.map(titleCase).join(', ') }}</p>
+          }
+          @if (d.suggestedGuide && d.topFailure) {
+            <!-- A guide runs on a ticket: open one that carries this error code, then start the guide on it -->
+            <div class="mt-3 flex flex-wrap items-center gap-3 rounded-[14px] border border-brand/20 bg-blue-50/60 p-3">
+              <i class="pi pi-book text-brand"></i>
+              <div class="min-w-0 flex-1 text-xs">
+                <b class="text-ink">{{ d.suggestedGuide.title }}</b>
+                <p class="text-ink-3">{{ d.suggestedGuide.matchLabel }}</p>
+              </div>
+              <a [routerLink]="['/customer-search', c.cif, 'new-ticket']" [queryParams]="{ errorCode: d.topFailure.errorCode }"
+                 class="h-9 content-center rounded-control bg-brand px-4 text-xs font-bold text-white hover:bg-brand-hover">
+                Run guide
+              </a>
+            </div>
           }
         </section>
       }

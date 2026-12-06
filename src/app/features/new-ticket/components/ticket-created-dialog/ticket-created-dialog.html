@@ -105,7 +105,7 @@
                 <dd class="mt-0.5 line-clamp-2 text-[13.5px] leading-5 text-ink">“{{ ticket().description }}”</dd>
                 @if (incidentId() || ticket().reference || ticket().errorCode) {
                   <dd class="mt-0.5 text-xs text-ink-3">
-                    @if (incidentId()) { Linked to {{ incidentId() }} · no new escalation }
+                    @if (incidentId()) { Open incident {{ incidentId() }} on this service }
                     @if (ticket().reference) { · {{ ticket().reference }} }
                     @if (ticket().errorCode) { · {{ ticket().errorCode }} }
                   </dd>

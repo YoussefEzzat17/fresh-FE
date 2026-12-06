@@ -1,6 +1,6 @@
-import { ActivityEvent, Incident, ServiceHealth, Ticket } from './customer.models';
+import { ActivityEvent, Ticket } from './customer.models';
 
-// TODO: remove this file when the incidents and service-health screens use their APIs.
+// TODO: remove this file when "Recent failed activity" on the ticket page uses the customer activity API.
 // Customers now come from /api/customers (CustomerService).
 
 const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000);
@@ -59,23 +59,3 @@ export const ACTIVITY: ActivityEvent[] = [
   { cif: '221100', at: minutesAgo(53),  platform: 'mobile', area: 'Authentication', title: 'Login attempt failed', detail: 'Service unavailable', failed: true, errorCode: 'ERR_AUTH_503' },
 ];
 
-export const INCIDENTS: Incident[] = [
-  {
-    id: 'INC-301',
-    adoItem: 'ADO-48120',
-    category: 'Authentication',
-    platform: 'mobile',
-    summary: 'Authentication returning ERR_AUTH_503 on mobile',
-    errorCode: 'ERR_AUTH_503',
-    sreState: 'Active',
-    customerScript:
-      "We know about a problem logging in to the mobile app and our team is fixing it now. Your money and data are safe. You can use web banking meanwhile, and we'll send you an SMS when the app works again.",
-  },
-];
-
-export const SERVICE_HEALTH: ServiceHealth[] = [
-  { name: 'Authentication', errorsPerHour: 8, state: 'bad' },
-  { name: 'OTP Service', errorsPerHour: 1, state: 'warn' },
-  { name: 'Transfers', errorsPerHour: 1, state: 'warn' },
-  { name: 'Mobile App', errorsPerHour: 0, state: 'ok' },
-];

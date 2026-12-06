@@ -40,9 +40,15 @@
         {{ categoriesError() }} Reload the page to try again.
       </ds-callout>
     }
-    @if (incident(); as inc) {
-      <ds-callout tone="danger" icon="pi pi-link" [heading]="'Links to ' + inc.id">
-        This ticket joins the open incident and its Azure work item {{ inc.adoItem }}. No new escalation is raised.
+    @if (errorCode(); as code) {
+      <ds-callout tone="info" icon="pi pi-book" [heading]="'For the suggested guide'">
+        This ticket carries {{ code }} from the customer's logs. Start the guide from the ticket's Work tab once it's created.
+      </ds-callout>
+    }
+        @if (incident(); as inc) {
+      <ds-callout tone="danger" icon="pi pi-link" [heading]="'Open incident ' + incidentNo(inc.id) + ' on ' + serviceLabel(inc.service) + ' · ' + platformLabel(inc.platform)">
+        {{ inc.affectedCustomerCount }} {{ inc.affectedCustomerCount === 1 ? 'customer is' : 'customers are' }} hitting
+        {{ inc.errorCode }} on this service. Tickets with this error join the incident automatically.
       </ds-callout>
     }
     @for (w of warnings(); track w.code) {
@@ -227,7 +233,7 @@
     <app-ticket-created-dialog
       [ticket]="t"
       [customer]="c"
-      [incidentId]="incident()?.id ?? null"
+      [incidentId]="incident() ? incidentNo(incident()!.id) : null"
       (open)="openCreated(t)"
       (closed)="closeCreated()" />
   }

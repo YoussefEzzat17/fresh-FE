@@ -94,6 +94,13 @@
     </div>
 
     <div class="flex flex-wrap gap-2">
+      @if (canEscalate()) {
+        <button type="button" (click)="showEscalate.set(true)" [disabled]="busy()"
+                class="flex h-10 items-center gap-1.5 rounded-control px-4 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50"
+                [class]="escalateIsNext() ? 'bg-sre text-white hover:opacity-90' : 'border border-sre/30 bg-white text-sre hover:bg-sre-tint'">
+          <i class="pi pi-server text-[11px]"></i> Escalate to SRE
+        </button>
+      }
       @for (a of actions(); track a.step) {
         <button type="button" (click)="takeStep(a.step)" [disabled]="busy()"
                 class="h-10 rounded-control px-4 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50"
@@ -101,10 +108,19 @@
           {{ a.label }}
         </button>
       } @empty {
-        <span class="text-xs text-ink-3">Nothing you can do on this ticket right now.</span>
+        @if (!canEscalate()) {
+          <span class="text-xs text-ink-3">Nothing you can do on this ticket right now.</span>
+        }
       }
     </div>
+    @if (escalationMessage()) {
+      <p class="w-full text-xs text-sre" role="status"><i class="pi pi-check-circle text-[11px]"></i> {{ escalationMessage() }}</p>
+    }
   </section>
+
+  @if (showEscalate()) {
+    <app-escalate-dialog [ticket]="t" (escalated)="onEscalated($event)" (closed)="showEscalate.set(false)" />
+  }
 
   <!-- Tabs -->
   <div class="mt-6 flex gap-1 overflow-x-auto border-b border-line-2 text-sm font-bold" role="tablist">
@@ -130,6 +146,9 @@
     <div class="flex flex-col gap-6">
       @switch (tab()) {
         @case ('work') {
+          <!-- Guides: recommended, the run in progress, earlier runs -->
+          <app-guide-panel [ticket]="t" (changed)="refreshAll()" />
+
           <!-- SRE side -->
           <section class="rounded-[20px] bg-white p-5 shadow-card">
             <h2 class="text-[15px] font-bold text-ink">SRE side <span class="text-xs font-normal text-ink-3">(read-only)</span></h2>
@@ -150,8 +169,13 @@
                 }
               </ol>
               <p class="mt-4 text-xs text-ink-3">SRE and the Azure DevOps integration move these steps. In review, you or a reviewer approve or reject the fix.</p>
+            }
+            @if (wasEscalated()) {
+              <app-sre-panel [ticketNumber]="t.number" [status]="t.status" />
             } @else {
-              <p class="mt-4 rounded-[14px] bg-page p-4 text-sm text-ink-3">Not with SRE right now.</p>
+              <p class="mt-4 rounded-[14px] bg-page p-4 text-sm text-ink-3">
+                Not escalated. {{ canEscalate() ? 'Use “Escalate to SRE” above when SRE has to fix it.' : '' }}
+              </p>
             }
           </section>
 

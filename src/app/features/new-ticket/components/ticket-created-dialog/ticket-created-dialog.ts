@@ -27,7 +27,7 @@ const REST = { rx: 10, ry: -14 };
 export class TicketCreatedDialog {
   ticket = input.required<TicketDto>();
   customer = input.required<CustomerDetail>();
-  /** Set when the ticket joined an open incident (INC-301 …). */
+  /** An open incident on this ticket's service and platform (INC-7 …), or null. The ticket itself doesn't say whether it joined. */
   incidentId = input<string | null>(null);
 
   open = output<void>();
