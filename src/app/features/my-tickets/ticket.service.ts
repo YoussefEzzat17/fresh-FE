@@ -20,6 +20,7 @@ import {
   PrecheckResponse,
   PrioritySuggestionDto,
   QueueChip,
+  QueueSort,
   QueueResponse,
   SlaState,
   TicketDto,
@@ -180,9 +181,9 @@ export class TicketService {
   }
 
   /** Home queue: ordered by the server, with counts for every chip. */
-  queue(chip: QueueChip = 'ALL', background = false) {
+  queue(chip: QueueChip = 'ALL', background = false, sort: QueueSort = 'SLA') {
     return this.http.get<QueueResponse>(`${this.base}/queue`, {
-      params: { chip },
+      params: { chip, sort },
       context: new HttpContext().set(BACKGROUND, background),
     });
   }
@@ -191,6 +192,8 @@ export class TicketService {
   list(query: TicketListQuery, background = false) {
     let params = new HttpParams().set('view', query.view).set('page', query.page).set('size', query.size);
     if (query.q) params = params.set('q', query.q);
+    if (query.chip && query.chip !== 'ALL') params = params.set('chip', query.chip);
+    if (query.sort) params = params.set('sort', query.sort);
     return this.http.get<PageResponse<TicketListRow>>(this.base, {
       params,
       context: new HttpContext().set(BACKGROUND, background),

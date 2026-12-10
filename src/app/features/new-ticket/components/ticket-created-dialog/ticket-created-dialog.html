@@ -81,7 +81,7 @@
               <div class="rounded-[14px] bg-page px-3.5 py-3">
                 <dt class="text-[11px] font-semibold text-ink-3">Customer</dt>
                 <dd class="mt-0.5 text-sm font-bold text-ink">{{ customer().fullName }}</dd>
-                <dd class="text-xs text-ink-3">CIF {{ customer().cif }} · {{ segment() }}</dd>
+                <dd class="text-xs text-ink-3">{{ customer().cif }} · {{ segment() }}</dd>
               </div>
               <div class="rounded-[14px] bg-page px-3.5 py-3">
                 <dt class="text-[11px] font-semibold text-ink-3">Platform</dt>
@@ -98,7 +98,7 @@
               <div class="rounded-[14px] bg-page px-3.5 py-3">
                 <dt class="text-[11px] font-semibold text-ink-3">Created</dt>
                 <dd class="mt-0.5 text-sm font-bold text-ink">{{ ticket().createdAt | date: 'd MMM y · HH:mm' }}</dd>
-                <dd class="text-xs text-ink-3">by {{ ticket().assignedAgent }}</dd>
+                <dd class="text-xs text-ink-3">by {{ ticket() .assignedAgent }}</dd>
               </div>
               <div class="col-span-2 rounded-[14px] bg-page px-3.5 py-3">
                 <dt class="text-[11px] font-semibold text-ink-3">What the customer reports</dt>
