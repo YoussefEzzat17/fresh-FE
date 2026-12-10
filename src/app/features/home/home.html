@@ -37,7 +37,20 @@
     <div class="flex flex-wrap items-center gap-3 px-5 pb-3 pt-5">
       <div class="flex-1">
         <h2 id="queue-title" class="text-[17px] font-bold text-ink">Your queue</h2>
-        <p class="mt-0.5 text-xs text-ink-3">Ordered by SLA risk, then by age. Act top-down.</p>
+        <p class="mt-0.5 text-xs text-ink-3">
+          The whole team's open tickets.
+          {{ sort() === 'SLA' ? 'Riskiest SLA first.' : 'Critical first, then by SLA.' }} Act top-down.
+        </p>
+      </div>
+      <div class="inline-flex rounded-[10px] bg-page p-0.5 text-xs font-bold" role="group" aria-label="Order">
+        <button type="button" (click)="sort.set('SLA')" [attr.aria-pressed]="sort() === 'SLA'"
+                class="rounded-[8px] px-2.5 py-1"
+                [class.bg-white]="sort() === 'SLA'" [class.shadow-bar]="sort() === 'SLA'"
+                [class.text-ink]="sort() === 'SLA'" [class.text-ink-3]="sort() !== 'SLA'">SLA</button>
+        <button type="button" (click)="sort.set('PRIORITY')" [attr.aria-pressed]="sort() === 'PRIORITY'"
+                class="rounded-[8px] px-2.5 py-1"
+                [class.bg-white]="sort() === 'PRIORITY'" [class.shadow-bar]="sort() === 'PRIORITY'"
+                [class.text-ink]="sort() === 'PRIORITY'" [class.text-ink-3]="sort() !== 'PRIORITY'">Priority</button>
       </div>
       <div class="flex flex-wrap gap-1.5 text-xs" role="group" aria-label="Filter">
         @for (f of filters(); track f.id) {
@@ -135,19 +148,10 @@
           </span>
         } @else if (h) {
           <span class="flex items-center gap-1.5 rounded-full border border-line-2 px-2 py-0.5 text-[11px] text-ink-3">
-            <span class="size-1.5 rounded-full bg-success"></span> Live
+            <span class="size-1.5 rounded-full bg-success"></span> Live · {{ h.evaluatedAt | date: 'HH:mm' }}
           </span>
         }
       </div>
-      <p class="mt-1 text-xs text-ink-3">
-        @if (h?.dataStale) {
-          The monitor hasn't run in the last 5 minutes{{ h?.monitorLastActivityAt ? ' (last ' + (h?.monitorLastActivityAt | date: 'HH:mm') + ')' : '' }}.
-        } @else if (h) {
-          Updated {{ h.evaluatedAt | date: 'HH:mm' }} · degraded at {{ h.minCustomers }}+ customers in {{ h.windowMinutes }}m
-        } @else {
-          Checks every minute
-        }
-      </p>
 
       @if (healthError()) {
         <p class="mt-3 flex items-center gap-2 rounded-[12px] bg-danger-tint px-3 py-2 text-xs text-danger" role="alert">
@@ -158,19 +162,85 @@
           <i class="pi pi-spin pi-spinner" aria-hidden="true"></i> Loading service health…
         </p>
       } @else {
-        <!-- Eight rows, worst first (the server's order) -->
-        <ul class="mt-3 flex flex-col gap-1">
-          @for (s of h.services; track s.service + s.platform) {
-            @let st = healthStatus[s.status];
-            <li class="flex min-h-11 items-center gap-3 rounded-[12px] px-3 text-sm" [class]="st.row">
-              <span class="size-2 shrink-0 rounded-full" [class]="st.dot"></span>
-              <span class="flex-1 font-semibold text-ink">
-                {{ serviceLabel(s.service) }} <span class="font-normal text-ink-3">· {{ platformLabel(s.platform) }}</span>
-              </span>
-              <span class="text-end text-xs font-bold" [class]="st.text">{{ healthDetail(s) }}</span>
-            </li>
-          }
-        </ul>
+        <!-- One line that says it all -->
+        @let sum = healthSummary();
+        <p class="mt-3 flex items-center gap-2 rounded-[12px] px-3 py-2 text-xs font-bold"
+           [class.bg-success-tint]="sum.tone === 'ok'" [class.text-success]="sum.tone === 'ok'"
+           [class.bg-danger-tint]="sum.tone === 'bad'" [class.text-danger]="sum.tone === 'bad'"
+           [class.bg-warning-tint]="sum.tone === 'warn'" [class.text-warning]="sum.tone === 'warn'"
+           [class.bg-page]="sum.tone === 'unknown'" [class.text-ink-3]="sum.tone === 'unknown'" role="status">
+          <i class="pi text-[12px]"
+             [class.pi-check-circle]="sum.tone === 'ok'" [class.pi-times-circle]="sum.tone === 'bad'"
+             [class.pi-exclamation-triangle]="sum.tone === 'warn'" [class.pi-question-circle]="sum.tone === 'unknown'"></i>
+          {{ sum.text }}
+        </p>
+        @if (h.dataStale) {
+          <p class="mt-2 text-[11px] text-warning">
+            The monitor hasn't run in the last 5 minutes{{ h.monitorLastActivityAt ? ' (last ' + (h.monitorLastActivityAt | date: 'HH:mm') + ')' : '' }}. Treat “No data” as unknown, not as working.
+          </p>
+        }
+
+        <!-- Service × platform grid: rows always in the same order -->
+        <table class="mt-3 w-full border-separate border-spacing-y-1 text-xs">
+          <caption class="sr-only">Status of each bank service on the mobile app and on web banking</caption>
+          <thead>
+            <tr class="text-[11px] text-ink-3">
+              <th scope="col" class="text-start font-semibold">Service</th>
+              <th scope="col" class="w-[92px] font-semibold"><i class="pi pi-mobile me-1 text-[10px]" aria-hidden="true"></i>Mobile</th>
+              <th scope="col" class="w-[92px] font-semibold"><i class="pi pi-desktop me-1 text-[10px]" aria-hidden="true"></i>Web</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (r of healthGrid(); track r.id) {
+              <tr>
+                <th scope="row" class="pt-1 text-start align-top text-[13px] font-semibold text-ink">
+                  <i class="pi me-1.5 text-[11px] text-ink-3" [class]="r.icon" aria-hidden="true"></i>{{ r.name }}
+                </th>
+                @for (cell of [r.mobile, r.web]; track $index) {
+                  @let platform = $index === 0 ? 'Mobile' : 'Web';
+                  <td class="px-0.5 text-center align-top">
+                    @if (cell) {
+                      @let st = healthStatus[cell.status];
+                      @let detail = cellDetail(cell);
+                      <span class="inline-flex h-7 w-full items-center justify-center gap-1 rounded-full px-2 text-[11px] font-bold" [class]="st.pill"
+                            [title]="cellTitle(r.name, platform, cell)" [attr.aria-label]="cellTitle(r.name, platform, cell)">
+                        <i class="pi text-[10px]" [class]="st.icon" aria-hidden="true"></i>{{ st.label }}
+                      </span>
+                      @if (detail) {
+                        <span class="mt-0.5 block text-[10px] font-semibold" [class]="st.text" aria-hidden="true">{{ detail }}</span>
+                      }
+                    } @else {
+                      <span class="inline-flex h-7 w-full items-center justify-center rounded-full border border-dashed border-line-2 px-2 text-[10px] text-ink-3"
+                            [title]="cellTitle(r.name, platform, null)" [attr.aria-label]="cellTitle(r.name, platform, null)">
+                        Not monitored
+                      </span>
+                    }
+                  </td>
+                }
+              </tr>
+            }
+          </tbody>
+        </table>
+
+        <!-- What the colours mean -->
+        <button type="button" (click)="showHealthKey.set(!showHealthKey())" [attr.aria-expanded]="showHealthKey()" aria-controls="health-key"
+                class="mt-2 flex items-center gap-1 text-[11px] font-bold text-brand hover:underline">
+          <i class="pi text-[9px]" [class.pi-chevron-down]="!showHealthKey()" [class.pi-chevron-up]="showHealthKey()"></i>
+          What do these mean?
+        </button>
+        @if (showHealthKey()) {
+          <ul id="health-key" class="mt-2 flex flex-col gap-1.5 rounded-[12px] bg-page p-3 text-[11px] text-ink-2">
+            @for (s of healthStatuses; track s.id) {
+              <li class="flex items-start gap-2">
+                <span class="inline-flex w-[84px] shrink-0 items-center justify-center gap-1 rounded-full px-1.5 py-0.5 font-bold" [class]="s.pill">
+                  <i class="pi text-[9px]" [class]="s.icon" aria-hidden="true"></i>{{ s.label }}
+                </span>
+                <span>{{ s.meaning }}</span>
+              </li>
+            }
+            <li class="text-ink-3">Degraded = {{ h.minCustomers }}+ customers with errors in {{ h.windowMinutes }} min. Hover a cell for details.</li>
+          </ul>
+        }
       }
     </section>
 
