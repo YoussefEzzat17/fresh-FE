@@ -15,8 +15,8 @@ import {
   titleCase,
   toDsPriority,
 } from '../my-tickets/ticket.service';
-import { OpenByCategoryResponse, QueueChip, QueueResponse, QueueTicket } from '../my-tickets/ticket.models';
-import { HEALTH_STATUS, IncidentService, incidentNo, serviceLabel } from '../incidents/incident.service';
+import { OpenByCategoryResponse, QueueChip, QueueResponse, QueueSort, QueueTicket } from '../my-tickets/ticket.models';
+import { HEALTH_SERVICES, HEALTH_STATUS, IncidentService, incidentNo, serviceLabel } from '../incidents/incident.service';
 import { IncidentDto, ServiceHealthResponse, ServiceHealthRow } from '../incidents/incident.models';
 
 /** Refresh the queue every minute so SLA labels stay fresh. */
@@ -64,6 +64,10 @@ export class Home {
 
   // ---------- queue (from the server) ----------
   filter = signal<QueueChip>('ALL');
+  /** SLA (the server's default) or PRIORITY. */
+  sort = signal<QueueSort>('SLA');
+  /** Chip + order: either change → load now and restart the minute timer. */
+  private queueKey = computed(() => ({ chip: this.filter(), sort: this.sort() }));
   queue = signal<QueueResponse | null>(null);
   loading = signal(true);
   error = signal('');
@@ -71,14 +75,14 @@ export class Home {
   constructor() {
     // A new chip → load it now, then again every minute.
     // switchMap drops the old chip's timer when the agent picks another chip.
-    toObservable(this.filter)
+    toObservable(this.queueKey)
       .pipe(
         tap(() => this.loading.set(true)),
-        switchMap(chip =>
+        switchMap(({ chip, sort }) =>
           timer(0, REFRESH_MS).pipe(
             // i = 0: the agent opened Home or picked a chip. i > 0: the timer, in the background.
             switchMap(i =>
-              this.api.queue(chip, i > 0).pipe(
+              this.api.queue(chip, i > 0, sort).pipe(
                 catchError(err => {
                   // A failed background refresh keeps the last queue on screen, with no red message.
                   if (i === 0) this.error.set(readApiError(err).message);
@@ -139,6 +143,70 @@ export class Home {
   serviceLabel = serviceLabel;
   incidentNo = incidentNo;
   platformLabel = titleCase;
+
+  /** Show what each colour means under the card. */
+  showHealthKey = signal(false);
+  healthStatuses = (['DOWN', 'DEGRADED', 'UNKNOWN', 'OPERATIONAL'] as const).map(id => ({ id, ...HEALTH_STATUS[id] }));
+
+  /**
+   * One row per service in a fixed order (Login, OTP, Payments, Cards, Transfers), with its Mobile and Web cells.
+   * A service the server does not send (OTP for now) gets null cells: "Not monitored".
+   * Any other service the server adds later is appended.
+   */
+  healthGrid = computed(() => {
+    const rows = this.health()?.services ?? [];
+    const find = (service: string, platform: 'MOBILE' | 'WEB') =>
+      rows.find(r => r.service === service && r.platform === platform) ?? null;
+    const known = HEALTH_SERVICES.map(s => s.id);
+    const extra = [...new Set(rows.map(r => r.service))].filter(id => !known.includes(id));
+    return [...HEALTH_SERVICES, ...extra.map(id => ({ id, icon: 'pi-server' }))].map(s => ({
+      id: s.id,
+      icon: s.icon,
+      name: serviceLabel(s.id),
+      mobile: find(s.id, 'MOBILE'),
+      web: find(s.id, 'WEB'),
+    }));
+  });
+
+  /** "All services normal", or what is wrong, for the line under the title. */
+  healthSummary = computed(() => {
+    const rows = this.health()?.services ?? [];
+    const down = rows.filter(r => r.status === 'DOWN').length;
+    const degraded = rows.filter(r => r.status === 'DEGRADED').length;
+    const unknown = rows.filter(r => r.status === 'UNKNOWN').length;
+    if (!down && !degraded && !unknown) return { tone: 'ok' as const, text: 'All services normal' };
+    const parts = [
+      down && `${down} down`,
+      degraded && `${degraded} degraded`,
+      unknown && `${unknown} no data`,
+    ].filter(Boolean);
+    return { tone: down ? ('bad' as const) : degraded ? ('warn' as const) : ('unknown' as const), text: parts.join(' · ') };
+  });
+
+  /** The small line under a Down or Degraded cell: which incident, or how many customers. */
+  cellDetail(row: ServiceHealthRow): string {
+    switch (row.status) {
+      case 'DOWN':
+        return row.openIncidentIds.map(incidentNo).join(', ');
+      case 'DEGRADED':
+        return `${row.distinctCustomers} customers / ${this.health()?.windowMinutes ?? 15}m`;
+      default:
+        return '';
+    }
+  }
+
+  /** The full sentence for the tooltip and screen readers. */
+  cellTitle(name: string, platform: string, row: ServiceHealthRow | null): string {
+    if (!row) return `${name} on ${platform}: not monitored by the server yet.`;
+    const st = HEALTH_STATUS[row.status];
+    const extra =
+      row.status === 'DOWN' && row.openIncidentIds.length
+        ? ` Open incident ${row.openIncidentIds.map(incidentNo).join(', ')}.`
+        : row.status === 'DEGRADED'
+          ? ` ${row.distinctCustomers} customers with errors in the last ${this.health()?.windowMinutes ?? 15} minutes.`
+          : '';
+    return `${name} on ${platform}: ${st.label}.${extra} ${st.meaning}`;
+  }
 
   /** What a health row says on the right. */
   healthDetail(row: ServiceHealthRow): string {

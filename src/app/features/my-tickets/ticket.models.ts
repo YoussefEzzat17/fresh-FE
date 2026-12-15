@@ -49,6 +49,10 @@ export type TicketStep =
 /** IN_REVIEW is the screen's "Confirm fix" chip. */
 export type QueueChip = 'ALL' | 'AT_RISK' | 'IN_REVIEW' | 'AUTO_CREATED';
 export type TicketView = 'ALL' | 'OPEN' | 'RESOLVED_CLOSED';
+/** Queue order: SLA (paused last, then the highest SLA % used) or PRIORITY (Critical first, ties in SLA order). */
+export type QueueSort = 'SLA' | 'PRIORITY';
+/** My tickets order: SLA (the server's default), PRIORITY, or e.g. createdAt,desc. */
+export type TicketListSort = 'SLA' | 'PRIORITY' | 'createdAt,desc';
 
 export interface TicketDto {
     id: number;
@@ -134,6 +138,10 @@ export interface PageResponse<T> {
 
 export interface TicketListQuery {
     view: TicketView;
+    /** ALL, AT_RISK (at risk or breached), IN_REVIEW or AUTO_CREATED. Omit for ALL. */
+    chip?: QueueChip;
+    /** Omit for the server's default (SLA). */
+    sort?: TicketListSort;
     q: string;
     page: number;
     size: number;

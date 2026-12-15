@@ -2,7 +2,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
-import { EMPTY, Observable, catchError, debounceTime, distinctUntilChanged, map, switchMap, tap } from 'rxjs';
+import { EMPTY, catchError, debounceTime, distinctUntilChanged, map, switchMap, tap } from 'rxjs';
 import { DsPriorityBadge, DsSlaState, DsStatusPill } from '../../shared/ui';
 import {
   ORIGIN_LABEL,
@@ -14,12 +14,19 @@ import {
   ticketNo,
   toDsPriority,
 } from './ticket.service';
-import { PageResponse, QueueTicket, TicketListRow, TicketView } from './ticket.models';
+import { PageResponse, QueueChip, TicketListRow, TicketListSort, TicketView } from './ticket.models';
 
-/** The views on this page: the API's views, plus "At risk" (the same list as the Home "At risk" chip). */
+/** The filter buttons: the API's views, plus "At risk", which is the list's chip=AT_RISK. */
 type MyTicketsView = TicketView | 'AT_RISK';
-/** A row on this page. At-risk rows come from the queue, which has no createdAt. */
-type Row = Omit<TicketListRow, 'createdAt'> & { createdAt?: string };
+type Row = TicketListRow;
+
+/** Each button as the two list parameters it sends. */
+const VIEW_PARAMS: Record<MyTicketsView, { view: TicketView; chip?: QueueChip }> = {
+  ALL: { view: 'ALL' },
+  OPEN: { view: 'OPEN' },
+  AT_RISK: { view: 'ALL', chip: 'AT_RISK' }, // at risk or breached; only open tickets can be
+  RESOLVED_CLOSED: { view: 'RESOLVED_CLOSED' },
+};
 
 const PAGE_SIZE = 8;
 
@@ -38,6 +45,13 @@ export class MyTickets {
   private search = signal('');
   /** Zero-based, like the API. The template shows page() + 1. */
   page = signal(0);
+  /** SLA is the server's default: the riskiest first. */
+  sort = signal<TicketListSort>('SLA');
+  sorts: { id: TicketListSort; label: string }[] = [
+    { id: 'SLA', label: 'SLA risk' },
+    { id: 'PRIORITY', label: 'Priority' },
+    { id: 'createdAt,desc', label: 'Newest' },
+  ];
 
   result = signal<PageResponse<Row> | null>(null);
   loading = signal(true);
@@ -51,7 +65,13 @@ export class MyTickets {
   ];
 
   /** Everything the request depends on. A change to any of them → a new request. */
-  private params = computed(() => ({ view: this.status(), q: this.search(), page: this.page(), size: PAGE_SIZE }));
+  private params = computed(() => ({
+    ...VIEW_PARAMS[this.status()],
+    q: this.search(),
+    page: this.page(),
+    size: PAGE_SIZE,
+    sort: this.sort(),
+  }));
 
   constructor() {
     // Typing → wait 300ms → a new search starts again from the first page.
@@ -67,7 +87,7 @@ export class MyTickets {
       .pipe(
         tap(() => this.loading.set(true)),
         switchMap(p =>
-          this.load(p).pipe(
+          this.api.list(p).pipe(
             catchError(err => {
               this.error.set(readApiError(err).message);
               this.result.set(null);
@@ -85,33 +105,14 @@ export class MyTickets {
       });
   }
 
-  /**
-   * GET /api/tickets has no at-risk filter, so "At risk" uses the Home queue (GET /api/tickets/queue?chip=AT_RISK).
-   * The queue comes whole, so search (ticket number or CIF) and paging happen here, like the server does for the others.
-   */
-  private load(p: { view: MyTicketsView; q: string; page: number; size: number }): Observable<PageResponse<Row>> {
-    if (p.view !== 'AT_RISK') return this.api.list({ ...p, view: p.view });
-    return this.api.queue('AT_RISK').pipe(
-      map(res => {
-        const q = p.q.replace(/^#/, '').toLowerCase();
-        const all = res.tickets
-          .filter(t => !q || t.number.replace('#', '').includes(q) || t.customerCif?.toLowerCase().includes(q))
-          .map(toRow);
-        const totalPages = Math.max(1, Math.ceil(all.length / p.size));
-        return {
-          items: all.slice(p.page * p.size, (p.page + 1) * p.size),
-          page: p.page,
-          size: p.size,
-          totalItems: all.length,
-          totalPages,
-        };
-      }),
-    );
-  }
-
   rows = computed(() => this.result()?.items ?? []);
   total = computed(() => this.result()?.totalItems ?? 0);
   pages = computed(() => Math.max(1, this.result()?.totalPages ?? 1));
+
+  setSort(sort: TicketListSort) {
+    this.sort.set(sort);
+    this.page.set(0);
+  }
 
   setStatus(view: MyTicketsView) {
     this.status.set(view);
@@ -135,16 +136,3 @@ export class MyTickets {
   }
 }
 
-/** A queue ticket in the shape of a list row. */
-function toRow(t: QueueTicket): Row {
-  return {
-    number: t.number,
-    title: t.title,
-    customerCif: t.customerCif,
-    customerName: t.customerName,
-    status: t.status,
-    priority: t.priority,
-    origin: t.origin,
-    slaState: t.slaState,
-  };
-}
