@@ -33,6 +33,7 @@ const CHIPS: { id: QueueChip; label: string }[] = [
   selector: 'app-home',
   imports: [DatePipe, RouterLink, DsPriorityBadge],
   templateUrl: './home.html',
+  host: { '(document:keydown.escape)': 'attentionOpen.set(false)' },
 })
 export class Home {
   private auth = inject(AuthService);
@@ -249,16 +250,14 @@ export class Home {
     return items;
   });
 
-  /** How many attention items show before "Read more". */
+  /** How many attention items show on the card; the rest open in a popup. */
   private readonly ATTENTION_LIMIT = 4;
-  /** True after "Read more": every item shows. */
-  attentionExpanded = signal(false);
+  /** True while the "all items" popup is open. */
+  attentionOpen = signal(false);
 
-  /** The items on screen: the first 4, or all of them once expanded. */
-  shownAttention = computed(() =>
-    this.attentionExpanded() ? this.attention() : this.attention().slice(0, this.ATTENTION_LIMIT),
-  );
-  /** How many are hidden behind "Read more". */
+  /** The first few items, so the card keeps the same height. */
+  shownAttention = computed(() => this.attention().slice(0, this.ATTENTION_LIMIT));
+  /** How many more items the popup holds. */
   hiddenAttention = computed(() => Math.max(0, this.attention().length - this.ATTENTION_LIMIT));
 
   status = TICKET_STATUS;

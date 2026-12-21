@@ -284,13 +284,39 @@
         }
       </ul>
       @if (hiddenAttention() > 0) {
-        <button type="button" (click)="attentionExpanded.set(!attentionExpanded())"
-                [attr.aria-expanded]="attentionExpanded()" aria-controls="attn-list"
+        <button type="button" (click)="attentionOpen.set(true)" aria-haspopup="dialog"
                 class="mt-1 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-[12px] text-xs font-bold text-brand hover:bg-page">
-          {{ attentionExpanded() ? 'Show less' : 'Read more (' + hiddenAttention() + ')' }}
-          <i class="pi text-[10px]" [class.pi-chevron-down]="!attentionExpanded()" [class.pi-chevron-up]="attentionExpanded()" aria-hidden="true"></i>
+          View all ({{ attention().length }})
+          <i class="pi pi-external-link text-[10px]" aria-hidden="true"></i>
         </button>
       }
     </section>
   </div>
 </div>
+
+@if (attentionOpen()) {
+  <!-- Overlay: a click outside the card, or Escape, closes the popup -->
+  <dialog open class="fixed inset-0 z-50 m-0 grid size-full max-h-none max-w-none place-items-center border-0 bg-ink/40 p-4"
+          (click)="attentionOpen.set(false)">
+    <section role="dialog" aria-modal="true" aria-labelledby="attn-all-title"
+             class="flex max-h-[70vh] w-full max-w-2xl flex-col rounded-[20px] bg-white p-5 shadow-modal" (click)="$event.stopPropagation()">
+      <div class="flex items-center gap-2">
+        <h2 id="attn-all-title" class="text-[15px] font-bold text-ink">Needs your attention</h2>
+        <span class="grid min-w-6 place-items-center rounded-full bg-danger px-1.5 text-xs font-bold text-white">{{ attention().length }}</span>
+        <button type="button" (click)="attentionOpen.set(false)" aria-label="Close"
+                class="ms-auto grid size-9 place-items-center rounded-control text-ink-3 hover:bg-page hover:text-ink">
+          <i class="pi pi-times text-xs" aria-hidden="true"></i>
+        </button>
+      </div>
+      <!-- Only this list scrolls, so the page behind never stretches -->
+      <ul class="mt-2 min-h-0 flex-1 overflow-y-auto">
+        @for (a of attention(); track a.link + a.text) {
+          <li class="flex gap-3 border-b border-line py-3 text-[13px] last:border-0">
+            <span class="mt-1.5 size-2 shrink-0 rounded-full" [class.bg-danger]="a.tone === 'bad'" [class.bg-brand]="a.tone === 'info'"></span>
+            <a [routerLink]="a.link" (click)="attentionOpen.set(false)" class="text-ink hover:text-brand hover:underline">{{ a.text }}</a>
+          </li>
+        }
+      </ul>
+    </section>
+  </dialog>
+}

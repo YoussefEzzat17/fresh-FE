@@ -19,6 +19,7 @@ import {
   titleCase,
   toDsPriority,
 } from '../my-tickets/ticket.service';
+import { CustomerActivityEvent } from '../customer-search/customer.models';
 import { ContactDto, HistoryItem, TicketDto, TicketStatus, TicketStep } from '../my-tickets/ticket.models';
 import { EscalateDialog } from '../sre/escalate-dialog/escalate-dialog';
 import { SrePanel } from '../sre/sre-panel/sre-panel';
@@ -117,6 +118,30 @@ export class TicketWorkspace {
         this.ticket.set(t);
         this.state.set('ready');
       });
+
+    // Once the ticket is known, load its customer's failed events. A new customer cancels the old request.
+    toObservable(computed(() => this.ticket()?.customerCif ?? null))
+      .pipe(
+        tap(() => {
+          this.failedActivity.set([]);
+          this.failedState.set('loading');
+        }),
+        switchMap(cif =>
+          cif
+            ? this.customers.activity(cif, { range: 'LAST_7_DAYS', failuresOnly: true }).pipe(
+                catchError(err => {
+                  this.failedState.set(readApiError(err).status === 403 ? 'locked' : 'error');
+                  return EMPTY;
+                }),
+              )
+            : EMPTY,
+        ),
+        takeUntilDestroyed(),
+      )
+      .subscribe(r => {
+        this.failedActivity.set(r.events.filter(e => e.failure).slice(0, 3));
+        this.failedState.set('ready');
+      });
   }
 
   // ---------- derived ----------
@@ -168,11 +193,10 @@ export class TicketWorkspace {
     })) as { label: string; state: 'done' | 'current' | 'todo' }[];
   });
 
-  /** The customer's latest failed events (still from the mock logs). */
-  failedActivity = computed(() => {
-    const t = this.ticket();
-    return t?.customerCif ? this.customers.activityFor(t.customerCif).filter(e => e.failed).slice(0, 3) : [];
-  });
+  /** The customer's latest failed events (GET /api/customers/{cif}/activity, last 7 days). */
+  failedActivity = signal<CustomerActivityEvent[]>([]);
+  /** 'locked' = the caller is not verified, so the server refuses (403) to show the logs. */
+  failedState = signal<'loading' | 'ready' | 'locked' | 'error'>('loading');
 
   notePlaceholder = computed(
     () => `e.g. Called ${this.ticket()?.customerName?.split(' ')[0] ?? 'the customer'}, asked them to retry while on the call.`,
