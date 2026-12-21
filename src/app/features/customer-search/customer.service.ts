@@ -2,7 +2,6 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
 import { tap } from 'rxjs';
 import {
-  ActivityEvent,
   CustomerActivityQuery,
   CustomerActivityResponse,
   CustomerDetail,
@@ -13,7 +12,6 @@ import {
   VerificationCheck,
   VerificationStatus,
 } from './customer.models';
-import { ACTIVITY } from './customers.mock';
 
 /**
  * Customers and caller verification, against /api/customers.
@@ -109,12 +107,6 @@ export class CustomerService {
   /** The top failure of the last 6 hours, e.g. for the New ticket "Latest error" box. */
   diagnosis(cif: string) {
     return this.http.get<CustomerDiagnosis>(`${this.url(cif)}/diagnosis`);
-  }
-
-  // ---------- still mock (no API used yet) ----------
-  /** Mock logs; real customers have none here. The ticket page uses it for "Recent failed activity". */
-  activityFor(cif: string): ActivityEvent[] {
-    return ACTIVITY.filter(e => e.cif === cif).sort((a, b) => b.at.getTime() - a.at.getTime());
   }
 
   // ---------- helpers ----------

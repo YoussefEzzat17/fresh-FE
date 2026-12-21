@@ -259,7 +259,7 @@
               @for (a of audit(); track a.id) {
                 <li class="flex flex-wrap items-baseline gap-x-3 border-t border-line-2 py-3 text-xs first:border-0">
                   <b class="text-ink">{{ historyText(a) }}</b>
-                  <span class="text-ink-3">{{ a.username }} ({{ titleCase(a.role) }}) · {{ a.time | date: 'd MMM, HH:mm:ss' }}</span>
+                  <span class="text-ink-3">{{ a.username || 'System' }} · {{ a.time | date: 'd MMM, HH:mm:ss' }}</span>
                 </li>
               } @empty {
                 <li class="flex items-center justify-center gap-2 py-6 text-center text-sm text-ink-3" [attr.aria-busy]="historyLoading()">
@@ -305,15 +305,20 @@
             <li class="flex items-start gap-2">
               <span class="mt-1 size-2 shrink-0 rounded-full bg-danger"></span>
               <div>
-                <b class="font-mono text-ink">{{ e.at | date: 'HH:mm' }}</b>
-                <span class="text-ink"> {{ e.title }}</span>
+                <b class="font-mono text-ink">{{ e.time | date: 'd MMM, HH:mm' }}</b>
+                <span class="text-ink"> {{ titleCase(e.eventType) }} · {{ titleCase(e.service) }}</span>
                 @if (e.errorCode) {
                   <span class="ms-1 rounded-[6px] bg-danger-tint px-1.5 py-0.5 font-mono text-[10px] text-danger">{{ e.errorCode }}</span>
                 }
               </div>
             </li>
           } @empty {
-            <li class="text-ink-3">No failed activity.</li>
+            @switch (failedState()) {
+              @case ('loading') { <li class="text-ink-3" aria-busy="true">Loading…</li> }
+              @case ('locked') { <li class="text-ink-3">Verify the caller in Customer 360 to see this customer's activity.</li> }
+              @case ('error') { <li class="text-danger">Couldn't load the activity.</li> }
+              @default { <li class="text-ink-3">No failed activity in the last 7 days.</li> }
+            }
           }
         </ul>
       </section>

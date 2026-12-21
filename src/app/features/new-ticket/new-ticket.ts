@@ -1,4 +1,4 @@
-import { Component, computed, inject, input, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { ValidatorFn } from '@angular/forms';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
@@ -70,6 +70,10 @@ export class NewTicket {
 
   /** The top failure of the last 6 hours (GET /diagnosis). The server attaches the latest error code itself. */
   latestErrorCode = signal<string | null>(null);
+  /** The service of that failure (e.g. AUTHENTICATION). It is also the code of the matching category. */
+  private latestErrorService = signal<string | null>(null);
+  /** True once "Run guide" has picked the category, so the agent's own choice is never overwritten. */
+  private categoryFromError = false;
 
   // ---------- categories (GET /api/tickets/categories) ----------
   /** The "Category" select: active top-level categories, each with its sub-categories inside. */
@@ -167,8 +171,22 @@ export class NewTicket {
         this.service
           .diagnosis(c.cif)
           .pipe(catchError(() => of(null)))
-          .subscribe(d => this.latestErrorCode.set(d?.topFailure?.errorCode ?? null));
+          .subscribe(d => {
+            this.latestErrorCode.set(d?.topFailure?.errorCode ?? null);
+            this.latestErrorService.set(d?.topFailure?.service ?? null);
+          });
       });
+
+    // From "Run guide": start on the category of the failing service (Authentication, not the first one in the list).
+    effect(() => {
+      const service = this.latestErrorService();
+      const categories = this.categories();
+      if (this.categoryFromError || !this.errorCode() || this.latestErrorCode() !== this.errorCode() || !service) return;
+      const match = categories.find(c => c.code === service);
+      if (!match) return;
+      this.categoryFromError = true;
+      untracked(() => this.form.controls.category.setValue(match.code));
+    });
 
     // Open incidents, once: a failure only hides the callout.
     this.incidentApi.incidents('OPEN').subscribe({ next: p => this.openIncidents.set(p.items), error: () => {} });
